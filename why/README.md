@@ -1,6 +1,6 @@
 # Why
 
-This directory holds the Why of the CLI: the authoritative requirements, decisions, components and contracts that say what the product is and why. It follows the [Why documentation approach](https://github.com/please-behave/why).
+This directory holds the Why of the CLI: the authoritative requirements, decisions, components and contracts that say what the product is and why. It follows the [Why documentation approach](https://github.com/why-first/why).
 
 The Why records **agreed-upon product statements**, including retained history. It describes the product specification, not implementation progress or validation results. It is neither a backlog nor a roadmap; direction belongs in the vision.
 
@@ -45,4 +45,4 @@ explicitly before implementation and update the affected sources together.
 - Requirements are authoritative unless marked `obsolete: true`.
 - Decisions remain authoritative unless superseded by a newer decision referencing them through `supersedes`.
 - Historical artifacts may be retained for traceability. Artifacts withdrawn without replacement may be deleted; Git preserves their history.
-- The [Why standard](https://github.com/please-behave/why/tree/main/standard) defines the permitted structure of each artifact. [`repositories.yaml`](repositories.yaml) declares the repositories these documents link.
+- The [Why specification](https://github.com/why-first/why/tree/main/spec) defines the permitted structure of each artifact. [`repositories.yaml`](repositories.yaml) declares the repositories these documents link.

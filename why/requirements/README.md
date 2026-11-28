@@ -1,7 +1,7 @@
 # Requirements
 
 A requirement is one binding, verifiable statement about what Please Behave
-must do or be. The [Why standard](https://github.com/please-behave/why/tree/main/standard) defines the structure and the
+must do or be. The [Why specification](https://github.com/why-first/why/tree/main/spec) defines the structure and the
 [areas](#areas) below group the requirements; this document explains why the artifact exists and how to keep it true.
 
 ## Why requirements exist
@@ -83,7 +83,7 @@ dependency validation and reporting is too large.
 
 ## Areas
 
-The standard leaves the categories to the repository. A requirement belongs to
+The Why specification leaves the categories to the repository. A requirement belongs to
 exactly one of these areas, and nothing verifies the choice automatically.
 
 | Area | Covers |
@@ -123,7 +123,7 @@ no decision. The need that triggered a decision stays in its `context`.
 
 ## How it stays current
 
-The `why` ruleset fails when a requirement does not follow the Why standard or
+The `why` ruleset fails when a requirement does not follow the Why specification or
 cites a decision that does not exist. Component references to requirements must
 resolve as well.
 
