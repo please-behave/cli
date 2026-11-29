@@ -158,7 +158,7 @@ sys.exit({'PASS': 0, 'FAIL': 1}.get(status, 2))
 
 #[test]
 fn commit_message_hook_and_adapter_contract() {
-    // REQ-0099, REQ-0130, REQ-0321: whole-message input, exit verdicts and changed-message rejection.
+    // @verifies REQ-0099, REQ-0130, REQ-0321: whole-message input, exit verdicts and changed-message rejection.
     let f = Fixture::new();
     ok(git(&f.root, &["add", "."]));
     ok(git(
@@ -219,7 +219,7 @@ fn commit_message_hook_and_adapter_contract() {
 }
 
 #[test]
-// REQ-0322: missing, symlinked and nonregular message files block adapter calls.
+// @verifies REQ-0322: missing, symlinked and nonregular message files block adapter calls.
 fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
     let f = Fixture::new();
     for args in [
@@ -266,8 +266,8 @@ fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
 }
 
 #[test]
-// REQ-0320: the captured commit message changes the plan identity.
-// REQ-0323: an empty message still invokes the selected review.
+// @verifies REQ-0320: the captured commit message changes the plan identity.
+// @verifies REQ-0323: an empty message still invokes the selected review.
 fn empty_messages_run_and_the_whole_message_is_bounded_and_part_of_identity() {
     let f = Fixture::new();
     support::write(&f.root, ".git/COMMIT_EDITMSG", "");

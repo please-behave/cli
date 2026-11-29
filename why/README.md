@@ -45,4 +45,4 @@ explicitly before implementation and update the affected sources together.
 - Requirements are authoritative unless marked `obsolete: true`.
 - Decisions remain authoritative unless superseded by a newer decision referencing them through `supersedes`.
 - Historical artifacts may be retained for traceability. Artifacts withdrawn without replacement may be deleted; Git preserves their history.
-- The [Why specification](https://github.com/why-first/why/tree/main/spec) defines the permitted structure of each artifact. [`repositories.yaml`](repositories.yaml) declares the repositories these documents link.
+- The [Why specification](https://github.com/why-first/why/tree/main/spec) defines the permitted structure of each artifact. [`repository.yaml`](repository.yaml) declares the repositories these documents link.

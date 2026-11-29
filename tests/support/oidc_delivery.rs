@@ -90,7 +90,7 @@ fn exchange(
 }
 
 #[test]
-// REQ-0348, REQ-0352, REQ-0354: both deliveries use the OIDC sender, including in rule digests.
+// @verifies REQ-0348, REQ-0352, REQ-0354: both deliveries use the OIDC sender, including in rule digests.
 fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();

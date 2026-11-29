@@ -103,9 +103,9 @@ fn version_line() -> String {
 
 #[test]
 fn execution_points_select_only_their_rules_and_empty_points_establish_no_pass() {
-    // REQ-0150: an empty point succeeds without rule results or a claimed rule PASS.
-    // REQ-0151: named points select their own rules and unknown points are rejected.
-    // REQ-0152: omitting the point selects pre-push.
+    // @verifies REQ-0150: an empty point succeeds without rule results or a claimed rule PASS.
+    // @verifies REQ-0151: named points select their own rules and unknown points are rejected.
+    // @verifies REQ-0152: omitting the point selects pre-push.
     let d = project();
     support::check(d.path(), "push-only", &["pre-push"], "exit 0");
     support::check(d.path(), "check-only", &["check"], "exit 0");
@@ -147,7 +147,7 @@ fn execution_points_select_only_their_rules_and_empty_points_establish_no_pass()
 
 #[test]
 fn run_prints_its_version_first_in_every_mode() {
-    // REQ-0184: runs print the binary version before normal output and configuration errors.
+    // @verifies REQ-0184: runs print the binary version before normal output and configuration errors.
     let d = project();
     let version = version_line();
     let shown = String::from_utf8(cli(d.path(), &["--version"]).stdout).unwrap();
@@ -184,9 +184,9 @@ fn run_prints_its_version_first_in_every_mode() {
 }
 #[test]
 fn json_plan_errors_use_current_schema_and_blocking_reasons() {
-    // REQ-0154: previews leave the saved report, check marker and missing hooks untouched.
-    // REQ-0156: JSON previews always carry a schema version, status and blocking reasons.
-    // REQ-0157: blocked previews retain known input details and omit unavailable input.
+    // @verifies REQ-0154: previews leave the saved report, check marker and missing hooks untouched.
+    // @verifies REQ-0156: JSON previews always carry a schema version, status and blocking reasons.
+    // @verifies REQ-0157: blocked previews retain known input details and omit unavailable input.
     let d = project();
     support::check(
         d.path(),
@@ -271,7 +271,7 @@ fn json_plan_errors_use_current_schema_and_blocking_reasons() {
 
 #[test]
 fn plan_contract_covers_review_context_and_rejects_malformed_documents() {
-    // REQ-0154: a preview prepares context without an available adapter or a written run context.
+    // @verifies REQ-0154: a preview prepares context without an available adapter or a written run context.
     let d = project();
     support::check(d.path(), "prerequisite", &["check"], "exit 0");
     support::write(
@@ -352,7 +352,7 @@ context = [{path = "evidence.md"}]
             "accepted malformed {pointer}"
         );
     }
-    // REQ-0331: unsupported versions and invalid version types never validate.
+    // @verifies REQ-0331: unsupported versions and invalid version types never validate.
     for version in [
         serde_json::json!(true),
         serde_json::json!(-1),
@@ -384,7 +384,7 @@ context = [{path = "evidence.md"}]
 
 #[test]
 fn human_plan_uses_english_and_preserves_layout_and_values() {
-    // REQ-0155: rendered plans show ordered selection, omissions, required rules, input, adapters and context bounds.
+    // @verifies REQ-0155: rendered plans show ordered selection, omissions, required rules, input, adapters and context bounds.
     // Fixed metadata exercises optional display sections without invoking rules or adapters.
     let mut plan: please::planner::Plan = serde_json::from_value(serde_json::json!({
         "plan_schema_version": 1,
@@ -474,7 +474,7 @@ fn human_plan_uses_english_and_preserves_layout_and_values() {
 
 #[test]
 fn all_command_paths_and_standard_help() {
-    // REQ-0276, REQ-0278: supported commands and the standard help/version options parse.
+    // @verifies REQ-0276, REQ-0278: supported commands and the standard help/version options parse.
     for words in [
         "init",
         "sync",
@@ -535,7 +535,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     ] {
         assert!(path(root, file).is_file(), "{file}");
     }
-    // REQ-0288: the README describes the project directory and links to the published guide.
+    // @verifies REQ-0288: the README describes the project directory and links to the published guide.
     let readme = fs::read_to_string(path(root, "README.md")).unwrap();
     for expected in [
         "`config.toml`",
@@ -569,7 +569,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
 }
 
 #[test]
-// REQ-0287: an existing directory or file causes ERROR without changing its contents.
+// @verifies REQ-0287: an existing directory or file causes ERROR without changing its contents.
 fn init_rejects_existing_configuration_entries_without_writes() {
     for kind in ["empty directory", "partial directory", "file"] {
         let d = tempdir().unwrap();
@@ -610,7 +610,7 @@ fn init_rejects_existing_configuration_entries_without_writes() {
 
 #[test]
 #[cfg(unix)]
-// REQ-0287: existing symlinks, including dangling links, are preserved and rejected.
+// @verifies REQ-0287: existing symlinks, including dangling links, are preserved and rejected.
 fn init_rejects_configuration_symlinks_without_writes() {
     for target_kind in ["directory", "file", "missing"] {
         let d = tempdir().unwrap();
@@ -679,8 +679,8 @@ fn validation_does_not_execute_checks_or_adapter() {
     assert_eq!(cli(d.path(), &["sync", "--yes"]).status.code(), Some(0));
 }
 #[test]
-// REQ-0238: an unchanged saved snapshot gives current status.
-// REQ-0255: the saved report is readable from the project.
+// @verifies REQ-0238: an unchanged saved snapshot gives current status.
+// @verifies REQ-0255: the saved report is readable from the project.
 fn default_run_passes_omits_disabled_and_roundtrips_report() {
     let d = project();
     let r = please::verify(d.path(), &Never).unwrap();
@@ -701,7 +701,7 @@ fn default_run_passes_omits_disabled_and_roundtrips_report() {
 }
 #[test]
 fn omitted_review_reports_roundtrip_for_staged_and_explicit_base_points() {
-    // REQ-0178, REQ-0259, REQ-0260: both valid omission reasons remain readable.
+    // @verifies REQ-0178, REQ-0259, REQ-0260: both valid omission reasons remain readable.
     for point in ["pre-commit", "check"] {
         for (trigger, reason) in [
             ("", "no_changes"),
@@ -949,8 +949,8 @@ fn adapter_error_and_timeout_are_errors() {
     assert_eq!(mock.calls.get(), 1);
 }
 #[test]
-// REQ-0238: modified content makes status stale.
-// REQ-0240: changed paths respect the display bound and exact totals omit line counts.
+// @verifies REQ-0238: modified content makes status stale.
+// @verifies REQ-0240: changed paths respect the display bound and exact totals omit line counts.
 fn status_tracks_staged_modified_untracked_and_ignores_report_changes() {
     let d = project();
     let root = d.path();
@@ -1035,7 +1035,7 @@ fn ignored_artifacts_do_not_change_verification_inputs() {
 }
 
 #[test]
-// REQ-0232: ignored governing files and explicit references remain snapshot inputs.
+// @verifies REQ-0232: ignored governing files and explicit references remain snapshot inputs.
 fn ignored_governance_inputs_remain_fingerprinted() {
     let d = project();
     let root = d.path();
@@ -1143,8 +1143,8 @@ fn checks_can_generate_ignored_bytecode_without_invalidating_verification() {
     );
 }
 #[test]
-// REQ-0273: --no-color suppresses ANSI in run output.
-// REQ-0275: missing reports exit 3 and corrupt or unsupported reports exit 2.
+// @verifies REQ-0273: --no-color suppresses ANSI in run output.
+// @verifies REQ-0275: missing reports exit 3 and corrupt or unsupported reports exit 2.
 fn no_report_corrupt_report_schema_and_no_color() {
     let d = project();
     assert_eq!(cli(d.path(), &["status"]).status.code(), Some(3));
@@ -1152,10 +1152,10 @@ fn no_report_corrupt_report_schema_and_no_color() {
     assert_eq!(cli(d.path(), &["status"]).status.code(), Some(2));
     let r = please::verify(d.path(), &Never).unwrap();
     let mut value = serde_json::to_value(r).unwrap();
-    // REQ-0332: the new report and its embedded plan both use version zero.
+    // @verifies REQ-0332: the new report and its embedded plan both use version zero.
     assert_eq!(value["schema_version"], 0);
     assert_eq!(value["plan"]["plan_schema_version"], 0);
-    // REQ-0331: both labels use the full report validation, without rewriting stored data.
+    // @verifies REQ-0331: both labels use the full report validation, without rewriting stored data.
     for report_version in [0, 1] {
         for plan_version in [0, 1] {
             let mut compatible = value.clone();
@@ -1197,9 +1197,9 @@ fn no_report_corrupt_report_schema_and_no_color() {
     assert!(!out.stdout.contains(&0x1b));
 }
 #[test]
-// REQ-0234: an oversized input cannot silently produce a complete snapshot.
-// REQ-0235: incomplete input blocks execution and produces ERROR.
-// REQ-0238: incomplete comparisons report UNKNOWN without exact totals.
+// @verifies REQ-0234: an oversized input cannot silently produce a complete snapshot.
+// @verifies REQ-0235: incomplete input blocks execution and produces ERROR.
+// @verifies REQ-0238: incomplete comparisons report UNKNOWN without exact totals.
 fn huge_file_gives_unknown_and_blocks_verification() {
     let d = project();
     let marker = tempdir().unwrap();
@@ -1221,7 +1221,7 @@ fn huge_file_gives_unknown_and_blocks_verification() {
     assert_eq!(changes.total_files, None);
 }
 #[test]
-// REQ-0233: verification leaves HEAD unchanged and does not create an index or branch.
+// @verifies REQ-0233: verification leaves HEAD unchanged and does not create an index or branch.
 fn no_root_detection_or_git_mutation() {
     let d = tempdir().unwrap();
     git(d.path(), &["init", "--quiet"]);
@@ -1279,10 +1279,10 @@ fn timeout_output_capture_and_shell_are_explicit() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0236: a check that changes input blocks the enabled review before its adapter call.
-// REQ-0262: tree stability errors remain explicit results even when the check succeeds.
+// @verifies REQ-0236: a check that changes input blocks the enabled review before its adapter call.
+// @verifies REQ-0262: tree stability errors remain explicit results even when the check succeeds.
 fn changing_files_during_checks_blocks_pass() {
-    // REQ-0237: a check that changes project files prevents a successful result.
+    // @verifies REQ-0237: a check that changes project files prevents a successful result.
     let d = project();
     enable(d.path());
     fs::write(
@@ -1300,7 +1300,7 @@ fn terminal_strips_control_sequences_from_untrusted_values() {
 }
 
 #[test]
-// REQ-0239: staging preserves freshness while a changed HEAD makes it stale.
+// @verifies REQ-0239: staging preserves freshness while a changed HEAD makes it stale.
 fn staging_alone_does_not_stale_content_and_head_changes_do() {
     let d = project();
     fs::write(d.path().join("file.txt"), "content\n").unwrap();
@@ -1343,8 +1343,8 @@ fn unusual_paths_and_binary_files_are_fingerprinted() {
 }
 #[test]
 fn prompt_has_no_safety_instructions() {
-    // REQ-0093: adapter instructions impose no read-only restriction on repository access.
-    // REQ-0101: review instructions require FAIL when PASS cannot be established.
+    // @verifies REQ-0093: adapter instructions impose no read-only restriction on repository access.
+    // @verifies REQ-0101: review instructions require FAIL when PASS cannot be established.
     let d = project();
     enable(d.path());
     let project = config::load(d.path()).unwrap();
@@ -1387,7 +1387,7 @@ fn prompt_has_no_safety_instructions() {
 
 #[test]
 fn oversized_change_set_ends_the_review_as_error_without_an_adapter_call() {
-    // REQ-0097: an oversized change set produces ERROR before the adapter is invoked.
+    // @verifies REQ-0097: an oversized change set produces ERROR before the adapter is invoked.
     let d = project();
     enable(d.path());
     fs::write(d.path().join("big.txt"), "x\n".repeat(20 * 1024)).unwrap();
@@ -1414,7 +1414,7 @@ fn oversized_change_set_ends_the_review_as_error_without_an_adapter_call() {
 }
 
 #[test]
-// REQ-0272: disabled checks and reviews count as defined rules.
+// @verifies REQ-0272: disabled checks and reviews count as defined rules.
 fn no_rules_message_requires_both_checks_and_reviews_to_be_undefined() {
     let message = "No rules defined yet.";
     for (keep_check, keep_review) in [(false, false), (true, false), (false, true)] {
@@ -1483,7 +1483,7 @@ fn help_lists_only_supported_commands_without_redundant_examples() {
 }
 
 #[test]
-// REQ-0277: unknown command invocations reproduce top-level help.
+// @verifies REQ-0277: unknown command invocations reproduce top-level help.
 fn unknown_commands_show_top_level_help_without_execution_or_escalation() {
     let d = tempdir().unwrap();
     let help = cli(d.path(), &["help"]);
@@ -1551,7 +1551,7 @@ fn colors_preserve_help_layout_and_use_semantic_status_colors() {
     assert!(!terminal::render_changes(&changes, false).contains('\x1b'));
 }
 #[test]
-// REQ-0273: redirected stdout and stderr omit ANSI despite forced color.
+// @verifies REQ-0273: redirected stdout and stderr omit ANSI despite forced color.
 fn piped_help_and_errors_never_include_ansi_even_if_color_is_forced() {
     let d = tempdir().unwrap();
     for args in [
@@ -1809,7 +1809,7 @@ fn failed_checks_report_skipped_reviews_without_claiming_they_started() {
 }
 #[cfg(unix)]
 #[test]
-// REQ-0263: stderr exposes a start before completion and the final result after completion.
+// @verifies REQ-0263: stderr exposes a start before completion and the final result after completion.
 fn cli_flushes_rule_start_while_the_check_is_still_running_and_keeps_raw_output_private() {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
@@ -1878,7 +1878,7 @@ fn cli_flushes_rule_start_while_the_check_is_still_running_and_keeps_raw_output_
     );
 }
 #[test]
-// REQ-0274: untrusted rule descriptions cannot inject escapes or extra progress rows.
+// @verifies REQ-0274: untrusted rule descriptions cannot inject escapes or extra progress rows.
 fn progress_uses_semantic_colors_and_sanitizes_rule_descriptions() {
     let event = please::Progress::RuleStarted {
         number: 1,
@@ -1910,7 +1910,7 @@ fn progress_uses_semantic_colors_and_sanitizes_rule_descriptions() {
 
 #[test]
 fn usage_is_summed_across_review_calls() {
-    // REQ-0121: usage from two adapter calls is summed and persisted.
+    // @verifies REQ-0121: usage from two adapter calls is summed and persisted.
     use please::{adapter::Response, report::TokenUsage};
     struct Metered {
         calls: Cell<u32>,
@@ -2149,8 +2149,8 @@ fn checks_only_cli_skips_enabled_adapter_reviews_and_status_keeps_the_scope() {
 
 #[test]
 fn review_context_sections_keep_source_lines_merge_overlap_and_ignore_code_headings() {
-    // REQ-0095: ATX selection includes subsections, ignores fenced headings and rejects missing or ambiguous headings.
-    // REQ-0096: selected context retains the original source line range.
+    // @verifies REQ-0095: ATX selection includes subsections, ignores fenced headings and rejects missing or ambiguous headings.
+    // @verifies REQ-0096: selected context retains the original source line range.
     let d = project();
     let document = "# Policy\nIntro\n## Scope\nRequired\n```md\n## Scope\n```\n### Detail\nMore\n## Other\nUnrelated\n";
     fs::write(d.path().join("Policy.md"), document).unwrap();
@@ -2204,9 +2204,9 @@ fn review_context_rejects_escaping_missing_and_excessive_sources_without_an_adap
 
 #[test]
 fn triggers_limit_the_scope_of_content_and_change_set() {
-    // REQ-0127: initial scope excludes changed files that do not match triggers.
-    // REQ-0128: the initial prompt includes the current content of matching files.
-    // REQ-0129: the initial change set includes scoped changes and excludes unrelated ones.
+    // @verifies REQ-0127: initial scope excludes changed files that do not match triggers.
+    // @verifies REQ-0128: the initial prompt includes the current content of matching files.
+    // @verifies REQ-0129: the initial change set includes scoped changes and excludes unrelated ones.
     let d = project();
     fs::write(d.path().join("entry.swift"), "old entry\n").unwrap();
     fs::write(d.path().join("unrelated.swift"), "old unrelated\n").unwrap();
@@ -2313,7 +2313,7 @@ fn a_counter_missing_from_any_call_stays_unavailable() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0231: snapshots identify tracked and untracked bytes, sizes, modes and HEAD, excluding Git and reports.
+// @verifies REQ-0231: snapshots identify tracked and untracked bytes, sizes, modes and HEAD, excluding Git and reports.
 fn snapshot_records_file_identity_and_executable_changes() {
     use std::os::unix::fs::PermissionsExt;
     let d = project();
@@ -2358,7 +2358,7 @@ fn snapshot_records_file_identity_and_executable_changes() {
 }
 
 #[test]
-// REQ-0254: invalid configuration preserves the previous report byte for byte.
+// @verifies REQ-0254: invalid configuration preserves the previous report byte for byte.
 fn invalid_configuration_does_not_replace_the_saved_report() {
     let d = project();
     please::verify(d.path(), &Never).unwrap();
@@ -2370,8 +2370,8 @@ fn invalid_configuration_does_not_replace_the_saved_report() {
 }
 
 #[test]
-// REQ-0253: every executing run saves its own complete report, including runs that end with FAIL or ERROR.
-// REQ-0340: reports are numbered in ascending order, and numbers are never reused.
+// @verifies REQ-0253: every executing run saves its own complete report, including runs that end with FAIL or ERROR.
+// @verifies REQ-0340: reports are numbered in ascending order, and numbers are never reused.
 fn executed_runs_save_numbered_reports_and_leave_no_temporary_files() {
     let d = project();
     for (index, (script, expected)) in [
@@ -2402,7 +2402,7 @@ fn executed_runs_save_numbered_reports_and_leave_no_temporary_files() {
 }
 
 #[test]
-// REQ-0341: only the newest configured number of reports is kept, and numbering continues after pruning.
+// @verifies REQ-0341: only the newest configured number of reports is kept, and numbering continues after pruning.
 fn report_retention_keeps_the_newest_reports_and_continues_numbering() {
     let d = project();
     let config = path(d.path(), "config.toml");
@@ -2428,7 +2428,7 @@ fn report_retention_keeps_the_newest_reports_and_continues_numbering() {
 }
 
 #[test]
-// REQ-0342: status shows the newest report by default and an earlier retained report on request.
+// @verifies REQ-0342: status shows the newest report by default and an earlier retained report on request.
 fn status_selects_reports_by_number() {
     let d = project();
     synchronize(d.path());
@@ -2448,7 +2448,7 @@ fn status_selects_reports_by_number() {
 }
 
 #[test]
-// REQ-0343: a saved report stays complete and readable after its run context is removed.
+// @verifies REQ-0343: a saved report stays complete and readable after its run context is removed.
 fn saved_report_does_not_need_its_run_context() {
     let d = project();
     synchronize(d.path());
@@ -2470,9 +2470,9 @@ fn saved_report_does_not_need_its_run_context() {
 }
 
 #[test]
-// REQ-0256: the saved report identifies the input, repository and UTC run time.
-// REQ-0257: the saved report retains results, elapsed durations, findings and configuration-error flags.
-// REQ-0258: the saved plan retains required rule IDs and their blocking policy.
+// @verifies REQ-0256: the saved report identifies the input, repository and UTC run time.
+// @verifies REQ-0257: the saved report retains results, elapsed durations, findings and configuration-error flags.
+// @verifies REQ-0258: the saved plan retains required rule IDs and their blocking policy.
 fn saved_report_preserves_run_identity_results_and_required_plan() {
     let d = project();
     enable(d.path());
@@ -2522,7 +2522,7 @@ fn saved_report_preserves_run_identity_results_and_required_plan() {
 }
 
 #[test]
-// REQ-0270: overall status, rule counts and elapsed duration occupy one summary line.
+// @verifies REQ-0270: overall status, rule counts and elapsed duration occupy one summary line.
 fn outcome_summary_keeps_status_counts_and_duration_together() {
     let root = project();
     let mut report = please::verify(root.path(), &Never).unwrap();
@@ -2548,7 +2548,7 @@ fn outcome_summary_keeps_status_counts_and_duration_together() {
 }
 
 #[test]
-// REQ-0280: project commands reject subdirectories and non-repositories; help/version remain available.
+// @verifies REQ-0280: project commands reject subdirectories and non-repositories; help/version remain available.
 fn project_commands_require_the_working_tree_root() {
     let root = project();
     let nested = root.path().join("nested");
@@ -2578,7 +2578,7 @@ fn project_commands_require_the_working_tree_root() {
 }
 
 #[test]
-// REQ-0281: sync, verification, planning and status preserve HEAD, index, refs, reflogs and Git configuration.
+// @verifies REQ-0281: sync, verification, planning and status preserve HEAD, index, refs, reflogs and Git configuration.
 fn project_commands_preserve_git_state() {
     fn state(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
         fn capture(
@@ -2617,8 +2617,8 @@ fn project_commands_preserve_git_state() {
 }
 
 #[test]
-// REQ-0288: initialization changes only .please and leaves the Git hooks directory untouched.
-// REQ-0289: the starter enables only its passing check, runs without an adapter and ignores its report.
+// @verifies REQ-0288: initialization changes only .please and leaves the Git hooks directory untouched.
+// @verifies REQ-0289: the starter enables only its passing check, runs without an adapter and ignores its report.
 fn starter_is_confined_and_runs_without_an_adapter() {
     let root = tempdir().unwrap();
     git(root.path(), &["init", "--quiet"]);

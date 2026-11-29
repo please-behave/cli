@@ -51,9 +51,9 @@ fn run(root: &Path) -> report::Report {
 
 #[test]
 fn local_parameters_deliver_strings_and_consumer_files_without_changing_rule_resources() {
-    // REQ-0163: string and file parameters resolve by name while an unset optional parameter stays absent.
-    // REQ-0091: check inputs arrive as arguments without PLEASE_ parameter environment variables.
-    // REQ-0162, REQ-0167: explicit parameter arguments preserve values without inherited PLEASE_ inputs.
+    // @verifies REQ-0163: string and file parameters resolve by name while an unset optional parameter stays absent.
+    // @verifies REQ-0091: check inputs arrive as arguments without PLEASE_ parameter environment variables.
+    // @verifies REQ-0162, REQ-0167: explicit parameter arguments preserve values without inherited PLEASE_ inputs.
     let root = project();
     write(root.path(), "conventions/scopes.txt", "cli\n");
     support::check_args(
@@ -121,9 +121,9 @@ type = 'file'
 
 #[test]
 fn invalid_parameters_are_named_execution_errors() {
-    // REQ-0165: invalid names, types and values fail before execution with the rule, parameter and reason.
-    // REQ-0166: missing, nonregular, absolute and parent-traversing file values fail.
-    // REQ-0020: a required parameter without a value ends the check as ERROR.
+    // @verifies REQ-0165: invalid names, types and values fail before execution with the rule, parameter and reason.
+    // @verifies REQ-0166: missing, nonregular, absolute and parent-traversing file values fail.
+    // @verifies REQ-0020: a required parameter without a value ends the check as ERROR.
     for (declarations, parameter, reason) in [
         (
             "[parameters.scope]\ntype = 'string'\nrequired = true",
@@ -196,7 +196,7 @@ fn invalid_parameters_are_named_execution_errors() {
 
 #[test]
 fn file_parameters_reject_symlink_traversal_even_when_the_target_is_inside() {
-    // REQ-0166: file parameters reject symlink traversal even to another file inside the repository.
+    // @verifies REQ-0166: file parameters reject symlink traversal even to another file inside the repository.
     use std::os::unix::fs::symlink;
     for external in [false, true] {
         let root = project();
@@ -398,7 +398,7 @@ fn reviews_validate_and_call_by_resolved_environment() {
 
 #[test]
 fn adapter_subprocess_receives_only_its_call_parameters_and_clears_inherited_values() {
-    // REQ-0169: adapters receive each review's resolved rule parameters in their own request field.
+    // @verifies REQ-0169: adapters receive each review's resolved rule parameters in their own request field.
     use std::os::unix::fs::PermissionsExt;
     let root = project();
     write(
@@ -549,7 +549,7 @@ fn execution_errors_fail_closed_for_explicit_points_ci_and_managed_hooks() {
 }
 
 #[test]
-// REQ-0285: a missing selected prompt is an ERROR; disabled reviews do not need it.
+// @verifies REQ-0285: a missing selected prompt is an ERROR; disabled reviews do not need it.
 fn missing_and_disabled_review_prompts_produce_execution_errors_only_when_selected() {
     let root = project();
     review(root.path(), "missing", "");

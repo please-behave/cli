@@ -43,7 +43,7 @@ fn verify(root: &TempDir) -> report::Report {
 }
 #[test]
 fn defaults_overrides_validation_and_semantic_identity() {
-    // REQ-0030, REQ-0032, REQ-0033: the limit is a positive integer that never changes plan identity; invalid resource names are rejected.
+    // @verifies REQ-0030, REQ-0032, REQ-0033: the limit is a positive integer that never changes plan identity; invalid resource names are rejected.
     let root = project();
     let mut loaded = config::load(root.path()).unwrap();
     assert_eq!(loaded.config.execution.max_parallel.get(), 4);
@@ -125,7 +125,7 @@ fn defaults_overrides_validation_and_semantic_identity() {
 #[cfg(unix)]
 #[test]
 fn independent_processes_overlap_and_captures_remain_attributed() {
-    // REQ-0028, REQ-0029: checks run concurrently by default and their output stays available in saved details.
+    // @verifies REQ-0028, REQ-0029: checks run concurrently by default and their output stays available in saved details.
     let root = project();
     let signals = tempfile::tempdir().unwrap();
     for (id, other) in [("a", "b"), ("b", "a")] {
@@ -189,7 +189,7 @@ fn independent_processes_overlap_and_captures_remain_attributed() {
 #[cfg(unix)]
 #[test]
 fn failures_timeouts_and_spawn_errors_release_resources() {
-    // REQ-0025, REQ-0037: failing, timed out and unstartable checks release their resource.
+    // @verifies REQ-0025, REQ-0037: failing, timed out and unstartable checks release their resource.
     for script in ["exit 1", "exit 2", "sleep 30"] {
         let root = project();
         support::check(root.path(), "a", &["check"], script);
@@ -221,7 +221,7 @@ fn failures_timeouts_and_spawn_errors_release_resources() {
 #[cfg(unix)]
 #[test]
 fn cli_override_controls_serial_execution() {
-    // REQ-0090: an invocation overrides a project concurrency limit of four with one.
+    // @verifies REQ-0090: an invocation overrides a project concurrency limit of four with one.
     let root = project();
     let signals = tempfile::tempdir().unwrap();
     support::write(
@@ -257,7 +257,7 @@ fn cli_override_controls_serial_execution() {
 #[cfg(unix)]
 #[test]
 fn a_limit_of_one_never_overlaps_checks_and_a_higher_limit_does() {
-    // REQ-0030: the configured limit bounds concurrency; one runs checks serially.
+    // @verifies REQ-0030: the configured limit bounds concurrency; one runs checks serially.
     let signals = tempfile::tempdir().unwrap();
     let dir = signals.path().display();
     let script = format!("mkdir '{dir}/lock' || exit 1\nsleep 0.3\nrmdir '{dir}/lock'");

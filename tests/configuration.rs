@@ -104,7 +104,7 @@ impl Adapter for Mock {
 }
 
 #[test]
-// REQ-0283: unrelated TOML and supporting rule data are not parsed as configuration.
+// @verifies REQ-0283: unrelated TOML and supporting rule data are not parsed as configuration.
 fn fixed_discovery_and_defaults() {
     let d = project();
     assert!(config::load(d.path()).unwrap().checks.is_empty());
@@ -146,8 +146,8 @@ fn fixed_discovery_and_defaults() {
 
 #[test]
 fn strict_configuration_and_implementation_validation() {
-    // REQ-0143: an enabled rule without an effective execution point is rejected.
-    // REQ-0284: unknown fields and invalid rule configuration are rejected during loading.
+    // @verifies REQ-0143: an enabled rule without an effective execution point is rejected.
+    // @verifies REQ-0284: unknown fields and invalid rule configuration are rejected during loading.
     for (attributes, implementation) in [
         ("run_at = ['unknown']", "command = '@rule/index.sh'"),
         (
@@ -207,7 +207,7 @@ fn definitions_are_required_but_disabled_implementations_may_be_missing() {
 }
 
 #[test]
-// REQ-0286: prompt names reject empty names, separators, absolute paths and traversal.
+// @verifies REQ-0286: prompt names reject empty names, separators, absolute paths and traversal.
 fn resource_filenames_are_confined() {
     for name in [
         "",
@@ -244,7 +244,7 @@ fn resource_filenames_are_confined() {
 
 #[test]
 fn local_sets_override_union_and_validate_scope() {
-    // REQ-0135: rule sets reject enabled and blocking overrides.
+    // @verifies REQ-0135: rule sets reject enabled and blocking overrides.
     let d = project();
     check(
         d.path(),
@@ -306,7 +306,7 @@ fn local_sets_override_union_and_validate_scope() {
 
 #[test]
 fn duplicate_ids_and_exactly_one_implementation() {
-    // REQ-0134: a rule declaring both check and review implementations is rejected.
+    // @verifies REQ-0134: a rule declaring both check and review implementations is rejected.
     let d = project();
     check(
         d.path(),
@@ -370,7 +370,7 @@ fn direct_and_interpreter_execution_keep_consumer_and_resources() {
 #[cfg(unix)]
 #[test]
 fn blocking_failures_errors_and_disabled_rules() {
-    // REQ-0025, REQ-0026: spawn failures and timeouts are ERROR; FAIL and ERROR prevent overall success.
+    // @verifies REQ-0025, REQ-0026: spawn failures and timeouts are ERROR; FAIL and ERROR prevent overall success.
     for (implementation, script, expected) in [
         ("command = 'sh @rule/index.sh'", "exit 1", Status::Fail),
         ("command = 'sh @rule/index.sh'", "exit 2", Status::Error),
@@ -419,7 +419,7 @@ fn blocking_failures_errors_and_disabled_rules() {
 
 #[test]
 fn reviews_preserve_adapter_contract_and_nonblocking_failures() {
-    // REQ-0102: reviews block by default and explicit advisory configuration permits success.
+    // @verifies REQ-0102: reviews block by default and explicit advisory configuration permits success.
     for (attributes, verdict, expected) in [
         ("", "PASS", Status::Pass),
         ("", "FAIL", Status::Fail),
@@ -439,7 +439,7 @@ fn reviews_preserve_adapter_contract_and_nonblocking_failures() {
 #[cfg(unix)]
 #[test]
 fn failed_check_prevents_reviews() {
-    // REQ-0067: gated reviews are NOT_RUN with a check-phase reason.
+    // @verifies REQ-0067: gated reviews are NOT_RUN with a check-phase reason.
     let d = project();
     check(
         d.path(),
@@ -457,7 +457,7 @@ fn failed_check_prevents_reviews() {
 
 #[test]
 fn checks_reject_a_blocking_property() {
-    // REQ-0027: a check cannot declare a blocking property.
+    // @verifies REQ-0027: a check cannot declare a blocking property.
     for attribute in ["blocking = false", "blocking = true"] {
         let d = project();
         check(
@@ -474,7 +474,7 @@ fn checks_reject_a_blocking_property() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0286: a review prompt symlink is rejected during configuration loading.
+// @verifies REQ-0286: a review prompt symlink is rejected during configuration loading.
 fn all_designated_paths_reject_symlinks() {
     use std::os::unix::fs::symlink;
     for relative in [
@@ -638,8 +638,8 @@ fn external_refs_cache_offline_isolation_and_consumer_execution() {
 
 #[test]
 fn external_invalid_roots_import_overrides_and_scope_references_fail() {
-    // REQ-0185: imported rule sets reject nested imports.
-    // REQ-0186: the selected import directory must contain a rule set, not a project configuration.
+    // @verifies REQ-0185: imported rule sets reject nested imports.
+    // @verifies REQ-0186: the selected import directory must contain a rule set, not a project configuration.
     let f = External::new();
     f.imports(&[("missing", "main")]);
     assert!(f.load(true).is_err());
@@ -716,7 +716,7 @@ fn initialization_is_one_time() {
 
 #[test]
 fn checks_only_reports_selected_reviews_as_not_run() {
-    // REQ-0158, REQ-0159, REQ-0160: checks-only skips review execution and records the restriction.
+    // @verifies REQ-0158, REQ-0159, REQ-0160: checks-only skips review execution and records the restriction.
     // A blocking review, with and without a trigger: checks-only needs no change base and
     // makes no adapter call; the review is NOT_RUN and the checks decide the result.
     for trigger in [false, true] {
@@ -758,7 +758,7 @@ fn checks_only_reports_selected_reviews_as_not_run() {
 
 #[test]
 fn prepared_input_is_shared_without_rereading_resources() {
-    // REQ-0180: prepared review input survives removal of the original context and prompt files.
+    // @verifies REQ-0180: prepared review input survives removal of the original context and prompt files.
     let d = project();
     review(d.path(), "run_at = ['pre-push']");
     let path = d.path().join(".please/reviews/design/rule.toml");
@@ -791,7 +791,7 @@ fn prepared_input_is_shared_without_rereading_resources() {
 
 #[test]
 fn saved_reports_reject_inconsistent_metadata() {
-    // REQ-0260: missing results and inconsistent plan, blocking and outcome metadata invalidate reports.
+    // @verifies REQ-0260: missing results and inconsistent plan, blocking and outcome metadata invalidate reports.
     let d = project();
     review(d.path(), "run_at = ['pre-push']\nblocking = false");
     let r = please::verify(d.path(), &Mock("FAIL")).unwrap();
@@ -813,7 +813,7 @@ fn saved_reports_reject_inconsistent_metadata() {
 #[cfg(unix)]
 #[test]
 fn local_rules_share_entrypoints_with_independent_results() {
-    // REQ-0021, REQ-0023: checks sharing a script keep their own results and plans accept references to missing paths.
+    // @verifies REQ-0021, REQ-0023: checks sharing a script keep their own results and plans accept references to missing paths.
     use std::os::unix::fs::PermissionsExt;
     for interpreter in ["", "sh "] {
         let d = project();
@@ -902,7 +902,7 @@ fn local_rules_share_entrypoints_with_independent_results() {
 #[cfg(unix)]
 #[test]
 fn shared_commands_reject_symlinks_at_execution() {
-    // REQ-0019: references through symbolic links are rejected before each execution.
+    // @verifies REQ-0019: references through symbolic links are rejected before each execution.
     use std::os::unix::fs::symlink;
     for target in ["scripts/shared.sh", "scripts", ".please/checks/readme"] {
         let d = project();
@@ -964,7 +964,7 @@ fn shared_commands_reject_symlinks_at_execution() {
 
 #[test]
 fn shared_entrypoints_recheck_missing_and_nonregular_files_before_execution() {
-    // REQ-0020: a reference to a missing or unusable path is an ERROR without fallback.
+    // @verifies REQ-0020: a reference to a missing or unusable path is an ERROR without fallback.
     for replace_with_directory in [false, true] {
         let d = project();
         check(
@@ -988,7 +988,7 @@ fn shared_entrypoints_recheck_missing_and_nonregular_files_before_execution() {
 
 #[test]
 fn string_commands_parse_arguments_without_a_shell() {
-    // REQ-0003, REQ-0005: quoting and escaping rules split a command without shell interpretation.
+    // @verifies REQ-0003, REQ-0005: quoting and escaping rules split a command without shell interpretation.
     for (command, expected) in [
         (
             "python3 scripts/check-docs.py",
@@ -1037,7 +1037,7 @@ fn string_commands_parse_arguments_without_a_shell() {
 
 #[test]
 fn string_commands_reject_invalid_syntax() {
-    // REQ-0004, REQ-0005, REQ-0017: shell syntax, unbalanced quoting and malformed reference paths are rejected, even for disabled checks.
+    // @verifies REQ-0004, REQ-0005, REQ-0017: shell syntax, unbalanced quoting and malformed reference paths are rejected, even for disabled checks.
     for command in [
         "",
         " \t ",
@@ -1097,7 +1097,7 @@ fn string_commands_reject_invalid_syntax() {
 
 #[test]
 fn invalid_references_explain_supported_tokens_and_literal_escape() {
-    // REQ-0018: all four reference error categories name the supported tokens and
+    // @verifies REQ-0018: all four reference error categories name the supported tokens and
     // literal escape when loading configuration, including disabled checks.
     for enabled in [true, false] {
         for (reference, diagnostic) in [
@@ -1144,7 +1144,7 @@ fn invalid_references_explain_supported_tokens_and_literal_escape() {
 #[cfg(unix)]
 #[test]
 fn string_command_arguments_reach_the_process_unchanged() {
-    // REQ-0003: operators, expansions and globs stay literal arguments.
+    // @verifies REQ-0003: operators, expansions and globs stay literal arguments.
     let d = project();
     write(
         d.path(),
@@ -1171,7 +1171,7 @@ fn string_command_arguments_reach_the_process_unchanged() {
 #[cfg(unix)]
 #[test]
 fn command_representations_execute_equivalently() {
-    // REQ-0024: direct and interpreter-based commands use the same exit-status mapping.
+    // @verifies REQ-0024: direct and interpreter-based commands use the same exit-status mapping.
     use std::os::unix::fs::PermissionsExt;
     for (code, expected) in [
         (0, Status::Pass),
@@ -1236,7 +1236,7 @@ fn command_representations_execute_equivalently() {
 
 #[test]
 fn commands_validate_without_execution() {
-    // REQ-0001, REQ-0007, REQ-0011: missing, blank or NUL commands are rejected at load; a missing executable is an ERROR only when the check runs.
+    // @verifies REQ-0001, REQ-0007, REQ-0011: missing, blank or NUL commands are rejected at load; a missing executable is an ERROR only when the check runs.
     for implementation in [
         "",
         "command = []",
@@ -1340,7 +1340,7 @@ fn commands_preserve_literal_arguments_and_rule_context() {
 
 #[test]
 fn check_timeouts_default_and_stay_within_their_bounds() {
-    // REQ-0002: the default and the 1..3600 bounds of a check timeout are enforced when loading.
+    // @verifies REQ-0002: the default and the 1..3600 bounds of a check timeout are enforced when loading.
     for (setting, accepted) in [
         ("", true),
         ("timeout_seconds = 1", true),
@@ -1370,7 +1370,7 @@ fn check_timeouts_default_and_stay_within_their_bounds() {
 #[cfg(unix)]
 #[test]
 fn check_commands_run_at_the_repository_root_without_standard_input() {
-    // REQ-0008: a check runs in the repository root and receives no input offered to the invocation.
+    // @verifies REQ-0008: a check runs in the repository root and receives no input offered to the invocation.
     use std::io::Write;
     let d = project();
     check(
@@ -1404,7 +1404,7 @@ fn check_commands_run_at_the_repository_root_without_standard_input() {
 #[cfg(unix)]
 #[test]
 fn executables_resolve_through_the_search_path_or_a_repository_relative_path() {
-    // REQ-0010: executables are found on the search path or by a path relative to the repository root.
+    // @verifies REQ-0010: executables are found on the search path or by a path relative to the repository root.
     use std::os::unix::fs::PermissionsExt;
     let d = project();
     write(
@@ -1441,7 +1441,7 @@ fn executables_resolve_through_the_search_path_or_a_repository_relative_path() {
 #[cfg(unix)]
 #[test]
 fn references_may_name_directories() {
-    // REQ-0013: reference tokens may point to directories.
+    // @verifies REQ-0013: reference tokens may point to directories.
     let d = project();
     write(d.path(), "scripts/inner.sh", "exit 0");
     write(d.path(), ".please/checks/dirs/data/file", "data");
@@ -1495,7 +1495,7 @@ fn direct_commands_use_the_existing_process_runner() {
 #[cfg(unix)]
 #[test]
 fn local_path_references_execute_with_consumer_working_directory() {
-    // REQ-0008, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016: rule, source and repo references resolve as single absolute arguments in any position, quoted or not, from the repository root; @@ stays literal.
+    // @verifies REQ-0008, REQ-0012, REQ-0013, REQ-0014, REQ-0015, REQ-0016: rule, source and repo references resolve as single absolute arguments in any position, quoted or not, from the repository root; @@ stays literal.
     use std::os::unix::fs::PermissionsExt;
     let d = project();
     let script = "#!/bin/sh\ntest -s README.md || exit 2\nprintf '<%s>\\n' \"$PWD\" \"$@\"\n";
@@ -1616,7 +1616,7 @@ rules = [
 #[cfg(unix)]
 #[test]
 fn embedded_reference_tokens_reach_the_check_unchanged() {
-    // REQ-0089: reference-like text inside an option is an ordinary literal argument.
+    // @verifies REQ-0089: reference-like text inside an option is an ordinary literal argument.
     let root = project();
     check(
         root.path(),
@@ -1635,7 +1635,7 @@ fn embedded_reference_tokens_reach_the_check_unchanged() {
 }
 
 #[test]
-// REQ-0326: a rule set may share a rule ID, but two local sets may not share an ID.
+// @verifies REQ-0326: a rule set may share a rule ID, but two local sets may not share an ID.
 fn rule_set_ids_are_unique_independently_of_rule_ids() {
     let root = project();
     check(
@@ -1654,7 +1654,7 @@ fn rule_set_ids_are_unique_independently_of_rule_ids() {
 }
 
 #[test]
-// REQ-0359, REQ-0362: labels and versions preserve rule selection and digests.
+// @verifies REQ-0359, REQ-0362: labels and versions preserve rule selection and digests.
 fn local_rule_set_name_is_display_only() {
     let root = project();
     git(
@@ -1733,7 +1733,7 @@ fn local_rule_set_name_is_display_only() {
 }
 
 #[test]
-// REQ-0359: a set label uses the same text validation as a rule label.
+// @verifies REQ-0359: a set label uses the same text validation as a rule label.
 fn invalid_local_rule_set_names_report_the_definition_path() {
     let root = project();
     let path = ".please/rule-sets/shared.toml";

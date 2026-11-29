@@ -160,8 +160,8 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
 
 #[test]
 fn separate_adapter_and_ruleset_repositories_run_offline() {
-    // REQ-0196: serialized plans and reports retain sanitized rule and adapter provenance without source selectors or cache paths.
-    // REQ-0206, REQ-0208: independently imported adapters and rules execute from the offline cache.
+    // @verifies REQ-0196: serialized plans and reports retain sanitized rule and adapter provenance without source selectors or cache paths.
+    // @verifies REQ-0206, REQ-0208: independently imported adapters and rules execute from the offline cache.
     let f = Fixture::new();
     let project = f.load(true).unwrap();
     assert_eq!(project.adapters.len(), 1);
@@ -228,7 +228,7 @@ fn separate_adapter_and_ruleset_repositories_run_offline() {
 
 #[test]
 fn shared_repository_and_independent_revisions_are_supported() {
-    // REQ-0213: changing the selected adapter revision changes the plan identity.
+    // @verifies REQ-0213: changing the selected adapter revision changes the plan identity.
     let mut f = Fixture::new();
     support::write(
         &f.rules,
@@ -278,7 +278,7 @@ fn shared_repository_and_independent_revisions_are_supported() {
 
 #[test]
 fn adapter_only_imports_need_no_rules_and_never_invoke_adapters() {
-    // REQ-0209: a rule cannot infer an independent adapter import from its adapter name.
+    // @verifies REQ-0209: a rule cannot infer an independent adapter import from its adapter name.
     let f = Fixture::new();
     f.configure(false, true);
     let project = f.load(true).unwrap();
@@ -299,7 +299,7 @@ fn adapter_only_imports_need_no_rules_and_never_invoke_adapters() {
 
 #[test]
 fn collisions_and_unsafe_resources_fail_without_publishing_state() {
-    // REQ-0210: duplicate independent adapter imports and local-adapter collisions fail without replacing state.
+    // @verifies REQ-0210: duplicate independent adapter imports and local-adapter collisions fail without replacing state.
     let f = Fixture::new();
     f.load(true).unwrap();
     let state = f.consumer.join(".git/please/external-rule-sets.json");
@@ -351,7 +351,7 @@ fn collisions_and_unsafe_resources_fail_without_publishing_state() {
 
 #[test]
 fn unused_imported_adapters_still_validate_every_resource_reference() {
-    // REQ-0212: malformed, missing and symlink resources fail even without a consuming review.
+    // @verifies REQ-0212: malformed, missing and symlink resources fail even without a consuming review.
     for token in [
         "@unknown/adapter.py",
         "@adapter//absolute",
@@ -384,7 +384,7 @@ fn unused_imported_adapters_still_validate_every_resource_reference() {
 
 #[test]
 fn cached_adapter_tampering_is_fatal_even_for_advisory_reviews() {
-    // REQ-0207: cached adapter tampering after loading prevents launch even for advisory reviews.
+    // @verifies REQ-0207: cached adapter tampering after loading prevents launch even for advisory reviews.
     let f = Fixture::new();
     let project = f.load(true).unwrap();
     let path = f.cached(&project).join("packages/quality/adapter.py");
@@ -442,8 +442,8 @@ fn imported_adapter_symlinks_are_rejected() {
 
 #[test]
 fn executable_references_and_literal_arguments_preserve_token_boundaries() {
-    // REQ-0211: adapter, source and repository references resolve in adapter commands, arguments and executable requirements.
-    // REQ-0015: @@ arguments of an adapter stay literal with one @ removed.
+    // @verifies REQ-0211: adapter, source and repository references resolve in adapter commands, arguments and executable requirements.
+    // @verifies REQ-0015: @@ arguments of an adapter stay literal with one @ removed.
     use std::os::unix::fs::PermissionsExt;
     let mut f = Fixture::new();
     let adapter = f.adapters.join("packages/quality/adapter.py");

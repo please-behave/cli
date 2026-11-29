@@ -47,7 +47,7 @@ fn commit(root: &Path) -> String {
 #[cfg(unix)]
 #[test]
 fn check_dependencies_are_qualified_per_binding_and_consumer_references_are_exact() {
-    // REQ-0053, REQ-0055: imported dependencies resolve within their import; an ambiguous short name is rejected.
+    // @verifies REQ-0053, REQ-0055: imported dependencies resolve within their import; an ambiguous short name is rejected.
     let f = Fixture::new();
     write(
         &f.remote,
@@ -211,7 +211,7 @@ custom = []
     }
 }
 #[test]
-// REQ-0359, REQ-0362: an import validates and preserves its optional label and version.
+// @verifies REQ-0359, REQ-0362: an import validates and preserves its optional label and version.
 fn imported_rule_set_name_is_validated_and_preserved() {
     let f = Fixture::new();
     let path = "repository/ruleset.toml";
@@ -259,7 +259,7 @@ fn imported_rule_set_name_is_validated_and_preserved() {
 
 #[test]
 fn imported_rule_versions_come_from_the_source_definitions() {
-    // REQ-0351: a resolved import preserves source versions in both rule kinds.
+    // @verifies REQ-0351: a resolved import preserves source versions in both rule kinds.
     let f = Fixture::new();
     let check_path = "repository/checks/required-files/rule.toml";
     let check = fs::read_to_string(f.remote.join(check_path)).unwrap();
@@ -315,7 +315,7 @@ fn imported_rule_versions_come_from_the_source_definitions() {
 
 #[test]
 fn resolution_state_accepts_zero_and_one_without_refresh_or_fallback() {
-    // REQ-0331: existing cached imports retain strict validation under either version label.
+    // @verifies REQ-0331: existing cached imports retain strict validation under either version label.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     f.load(true).unwrap();
@@ -346,7 +346,7 @@ fn resolution_state_accepts_zero_and_one_without_refresh_or_fallback() {
 }
 
 #[test]
-// REQ-0291: changed resolutions and cache restoration report changes; unchanged refreshes report no-op.
+// @verifies REQ-0291: changed resolutions and cache restoration report changes; unchanged refreshes report no-op.
 fn sync_output_tracks_import_state_and_cache_changes_without_hook_changes() {
     let f = Fixture::new();
     support::check(&f.root, "always-ok", &["check"], "exit 0");
@@ -409,7 +409,7 @@ impl Adapter for Never {
 
 #[test]
 fn refreshing_an_import_needs_no_update_confirmation_or_announcement() {
-    // REQ-0198: a moving import refreshes noninteractively without update management output.
+    // @verifies REQ-0198: a moving import refreshes noninteractively without update management output.
     let f = Fixture::new();
     // No hook changes are needed, so any confirmation would concern the import itself.
     support::check(&f.root, "always-ok", &["check"], "exit 0");
@@ -445,7 +445,7 @@ fn refreshing_an_import_needs_no_update_confirmation_or_announcement() {
 
 #[test]
 fn branch_tag_and_full_commit_share_one_immutable_revision() {
-    // REQ-0197: branches, annotated tags and full hashes resolve to their exact commit.
+    // @verifies REQ-0197: branches, annotated tags and full hashes resolve to their exact commit.
     let f = Fixture::new();
     git(&f.remote, &["tag", "-a", "v1.0.0", "-m", "tag"]);
     let commit = git(&f.remote, &["rev-parse", "HEAD"]);
@@ -574,7 +574,7 @@ fn offline_execution_uses_last_resolution_and_refresh_moves_only_mutable_refs() 
 
 #[test]
 fn invalid_refresh_preserves_previous_valid_state_without_claiming_success() {
-    // REQ-0202: an invalid refresh leaves the prior validated resolution state usable and unchanged.
+    // @verifies REQ-0202: an invalid refresh leaves the prior validated resolution state usable and unchanged.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     f.load(true).unwrap();
@@ -593,7 +593,7 @@ fn invalid_refresh_preserves_previous_valid_state_without_claiming_success() {
 
 #[test]
 fn missing_state_missing_cache_and_corruption_fail_closed() {
-    // REQ-0207: absent resolution state, missing cached content and modified definitions block loading.
+    // @verifies REQ-0207: absent resolution state, missing cached content and modified definitions block loading.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     assert!(format!("{:#}", f.load(false).unwrap_err()).contains("please sync"));
@@ -613,7 +613,7 @@ fn missing_state_missing_cache_and_corruption_fail_closed() {
 
 #[test]
 fn unavailable_references_and_repository_are_actionable() {
-    // REQ-0197: an unavailable reference fails instead of falling back to another revision.
+    // @verifies REQ-0197: an unavailable reference fails instead of falling back to another revision.
     let f = Fixture::new();
     f.imports(&[("repository", "not-a-reference")]);
     assert!(format!("{:#}", f.load(true).unwrap_err()).contains("reference"));
@@ -635,7 +635,7 @@ fn repository_root_is_a_governance_root() {
 
 #[test]
 fn repeated_imports_are_separate_bindings_and_consumer_overrides_are_rejected() {
-    // REQ-0188: consumer imports cannot override imported rule properties.
+    // @verifies REQ-0188: consumer imports cannot override imported rule properties.
     let f = Fixture::new();
     f.imports(&[("repository", "main"), ("./repository/", "main")]);
     let p = f.load(true).unwrap();
@@ -686,7 +686,7 @@ fn traversal_and_symlink_escapes_are_rejected() {
 
 #[test]
 fn concurrent_refreshes_publish_complete_state_and_share_checkout() {
-    // REQ-0203: concurrent refreshes of one project publish complete, equivalent rule state.
+    // @verifies REQ-0203: concurrent refreshes of one project publish complete, equivalent rule state.
     let f = Fixture::new();
     f.imports(&[("repository", "main"), ("software", "main")]);
     std::thread::scope(|scope| {
@@ -701,10 +701,10 @@ fn concurrent_refreshes_publish_complete_state_and_share_checkout() {
 }
 
 #[test]
-// REQ-0282: import synchronization runs neither imported rules nor source Git hooks.
+// @verifies REQ-0282: import synchronization runs neither imported rules nor source Git hooks.
 fn retrieval_never_executes_rules_or_remote_hooks_and_errors_hide_credentials() {
-    // REQ-0200: credential-bearing import URLs fail without echoing their secret.
-    // REQ-0204: synchronization executes neither imported rule scripts nor source Git hooks.
+    // @verifies REQ-0200: credential-bearing import URLs fail without echoing their secret.
+    // @verifies REQ-0204: synchronization executes neither imported rule scripts nor source Git hooks.
     let f = Fixture::new();
     definitions(&f.remote, "repository", "sh -c 'touch SHOULD_NOT_EXIST'");
     commit(&f.remote);
@@ -821,8 +821,8 @@ fn imported_check_failure_propagates_and_no_unselected_rule_executes() {
 
 #[test]
 fn source_instruction_paths_cannot_escape_the_rule_directory() {
-    // REQ-0194: referenced disabled reviews still validate their prompt paths.
-    // REQ-0195: imported prompt paths reject absolute paths, parent traversal and symlink escapes.
+    // @verifies REQ-0194: referenced disabled reviews still validate their prompt paths.
+    // @verifies REQ-0195: imported prompt paths reject absolute paths, parent traversal and symlink escapes.
     for instructions in [
         "../software/criteria.md",
         "/tmp/criteria.md",
@@ -877,7 +877,7 @@ fn assert_sync_error(output: std::process::Output, expected: &str) {
 #[cfg(unix)]
 #[test]
 fn import_count_limit_fails_synchronization() {
-    // REQ-0205: reject excessive imports before retrieval or state publication.
+    // @verifies REQ-0205: reject excessive imports before retrieval or state publication.
     let f = Fixture::new();
     f.imports(&vec![("repository", "main"); please::limits::MAX_RULES + 1]);
     assert_sync_error(
@@ -890,7 +890,7 @@ fn import_count_limit_fails_synchronization() {
 #[cfg(unix)]
 #[test]
 fn expanded_repository_size_limits_fail_synchronization() {
-    // REQ-0205: tiny compressed Git objects must not bypass expanded file/total bounds.
+    // @verifies REQ-0205: tiny compressed Git objects must not bypass expanded file/total bounds.
     for total in [false, true] {
         let f = Fixture::new();
         f.imports(&[("repository", "main")]);
@@ -1039,7 +1039,7 @@ fn retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
 #[cfg(unix)]
 #[test]
 fn retrieval_deadline_fails_synchronization() {
-    // REQ-0205: a stalled remote Git operation fails at the published deadline.
+    // @verifies REQ-0205: a stalled remote Git operation fails at the published deadline.
     retrieval_deadline(
         "clone",
         please::limits::EXTERNAL_FETCH_TIMEOUT_SECONDS,
@@ -1050,7 +1050,7 @@ fn retrieval_deadline_fails_synchronization() {
 #[cfg(unix)]
 #[test]
 fn local_git_deadline_fails_synchronization() {
-    // REQ-0205: materialization is also bounded, without any remote service.
+    // @verifies REQ-0205: materialization is also bounded, without any remote service.
     retrieval_deadline(
         "read-tree",
         please::limits::EXTERNAL_GIT_TIMEOUT_SECONDS,
@@ -1072,7 +1072,7 @@ fn locked_file(path: &Path) -> fs::File {
 #[cfg(unix)]
 #[test]
 fn bounded_state_and_shared_cache_lock_waits_fail_synchronization() {
-    // REQ-0205: both project and shared-cache contention fail rather than wait forever.
+    // @verifies REQ-0205: both project and shared-cache contention fail rather than wait forever.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     assert!(cli(&f, &["sync", "--yes"]).status.success());
@@ -1118,7 +1118,7 @@ fn bounded_state_and_shared_cache_lock_waits_fail_synchronization() {
 #[cfg(unix)]
 #[test]
 fn killed_sync_releases_project_and_shared_cache_locks() {
-    // REQ-0230: SIGKILL bypasses destructors while both actual import locks are held.
+    // @verifies REQ-0230: SIGKILL bypasses destructors while both actual import locks are held.
     use std::os::fd::AsRawFd;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
@@ -1225,7 +1225,7 @@ fn cli_refresh_cached_plan_and_offline_hook_keep_existing_lifecycle() {
 #[cfg(unix)]
 #[test]
 fn nested_sync_rejects_before_refreshing_imports() {
-    // REQ-0314: rejection preserves the import state and resolved revisions before any write.
+    // @verifies REQ-0314: rejection preserves the import state and resolved revisions before any write.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     assert!(cli(&f, &["sync", "--yes"]).status.success());
@@ -1276,7 +1276,7 @@ fn nested_sync_rejects_before_refreshing_imports() {
 #[cfg(unix)]
 #[test]
 fn check_can_sync_imports_in_another_repository() {
-    // REQ-0314: the guard only rejects synchronization of the active repository.
+    // @verifies REQ-0314: the guard only rejects synchronization of the active repository.
     let outer = Fixture::new();
     let other = Fixture::new();
     other.imports(&[("repository", "main")]);
@@ -1391,7 +1391,7 @@ fn removed_and_changed_imports_require_their_own_resolution() {
 
 #[test]
 fn separate_projects_resolving_concurrently_share_one_cache() {
-    // REQ-0203: different projects can refresh concurrently against one revision cache.
+    // @verifies REQ-0203: different projects can refresh concurrently against one revision cache.
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     let second = f.root.with_file_name("second");
@@ -1461,8 +1461,8 @@ fn malformed_configuration_does_not_echo_url_credentials() {
 #[cfg(unix)]
 #[test]
 fn authentication_failure_hides_helper_diagnostics() {
-    // REQ-0199: authentication uses the host SSH command with Git terminal prompting disabled.
-    // REQ-0201: failed-import diagnostics do not echo secret-bearing Git helper output.
+    // @verifies REQ-0199: authentication uses the host SSH command with Git terminal prompting disabled.
+    // @verifies REQ-0201: failed-import diagnostics do not echo secret-bearing Git helper output.
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
@@ -1645,8 +1645,8 @@ fn source_points(f: &Fixture, path: &str, points: &[&str]) {
 
 #[test]
 fn independent_mappings_resolve_inheritance_many_to_one_and_offline_execution() {
-    // REQ-0189: mappings are import-local, allow many-to-one targets and drive offline selection.
-    // REQ-0191: changing mappings preserves cached source definitions, identities and resolution state.
+    // @verifies REQ-0189: mappings are import-local, allow many-to-one targets and drive offline selection.
+    // @verifies REQ-0191: changing mappings preserves cached source definitions, identities and resolution state.
     let f = Fixture::new();
     source_points(&f, "repository", &["lint", "test"]);
     source_points(&f, "software", &["lint"]);
@@ -1764,8 +1764,8 @@ fn independent_mappings_resolve_inheritance_many_to_one_and_offline_execution() 
 
 #[test]
 fn invalid_import_mappings_fail_with_source_target_and_import_context() {
-    // REQ-0189: invalid mapping names and unknown sources or targets fail with import context.
-    // REQ-0190: built-in execution points cannot be either end of a mapping.
+    // @verifies REQ-0189: invalid mapping names and unknown sources or targets fail with import context.
+    // @verifies REQ-0190: built-in execution points cannot be either end of a mapping.
     let f = Fixture::new();
     source_points(&f, "repository", &["quality"]);
     commit(&f.remote);
@@ -1835,7 +1835,7 @@ fn invalid_import_mappings_fail_with_source_target_and_import_context() {
 
 #[test]
 fn unmapped_custom_points_require_consumer_declarations_and_keep_names() {
-    // REQ-0189: unmapped imported custom points require a project declaration.
+    // @verifies REQ-0189: unmapped imported custom points require a project declaration.
     let f = Fixture::new();
     source_points(&f, "repository", &["quality", "audit"]);
     commit(&f.remote);
@@ -2038,8 +2038,8 @@ fn explicit_points_execute_imported_rules_offline_with_missing_and_outdated_hook
 #[cfg(unix)]
 #[test]
 fn import_parameters_preserve_bindings_mappings_resources_and_reference_deduplication() {
-    // REQ-0164: the project supplies independent parameter values for each import binding.
-    // REQ-0145: duplicate imported references execute one check and one review per binding.
+    // @verifies REQ-0164: the project supplies independent parameter values for each import binding.
+    // @verifies REQ-0145: duplicate imported references execute one check and one review per binding.
     let f = Fixture::new();
     write(
         &f.remote,
@@ -2221,8 +2221,8 @@ fn import_parameter_values_cannot_leak_to_other_imports_or_undeclared_names() {
 
 #[test]
 fn shared_rules_are_reused_across_sets_and_points_offline() {
-    // REQ-0192: multiple rule sets share rule directories referenced from the repository root.
-    // REQ-0187, REQ-0193, REQ-0206: separate bindings, referenced definitions only, offline execution.
+    // @verifies REQ-0192: multiple rule sets share rule directories referenced from the repository root.
+    // @verifies REQ-0187, REQ-0193, REQ-0206: separate bindings, referenced definitions only, offline execution.
     let f = Fixture::new();
     fs::remove_dir_all(f.root.join(".please/checks")).unwrap();
     fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
@@ -2305,8 +2305,8 @@ fn shared_rules_are_reused_across_sets_and_points_offline() {
 
 #[test]
 fn external_rule_references_reject_unsafe_paths_and_duplicate_ids() {
-    // REQ-0181: distinct external definitions with identical IDs are rejected even when their contents match.
-    // REQ-0195: external rule references reject absolute, traversing and non-directory paths.
+    // @verifies REQ-0181: distinct external definitions with identical IDs are rejected even when their contents match.
+    // @verifies REQ-0195: external rule references reject absolute, traversing and non-directory paths.
     for reference in [
         "../checks/outside",
         "/checks/outside",
@@ -2342,7 +2342,7 @@ fn external_rule_references_reject_unsafe_paths_and_duplicate_ids() {
 #[cfg(unix)]
 #[test]
 fn shared_rule_references_reject_symlink_components() {
-    // REQ-0195: external rule directories and definitions reject symbolic link components.
+    // @verifies REQ-0195: external rule directories and definitions reject symbolic link components.
     for component in [
         "rules",
         "rules/checks/shared",
@@ -2371,7 +2371,7 @@ fn shared_rule_references_reject_symlink_components() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0228: mapped imported reviews receive the consumer execution point.
+// @verifies REQ-0228: mapped imported reviews receive the consumer execution point.
 fn imported_and_local_checks_and_reviews_receive_the_consumer_execution_point() {
     let f = Fixture::new();
     write(
@@ -2501,7 +2501,7 @@ printf '%s' "$point"
 
 #[test]
 fn imported_names_survive_namespacing_and_saved_status_uses_short_unique_labels() {
-    // REQ-0136: an imported rule without a display name uses its own short ID.
+    // @verifies REQ-0136: an imported rule without a display name uses its own short ID.
     let f = Fixture::new();
     let path = f.remote.join("repository/checks/required-files/rule.toml");
     fs::write(
@@ -2961,7 +2961,7 @@ rules = [
 #[cfg(unix)]
 #[test]
 fn coordinated_display_renames_preserve_local_and_imported_execution() {
-    // REQ-0137: labels cannot affect identity, selection, order, delivered parameters or adapters.
+    // @verifies REQ-0137: labels cannot affect identity, selection, order, delivered parameters or adapters.
     let f = Fixture::new();
     fs::remove_dir_all(f.root.join(".please/checks")).unwrap();
     fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
@@ -3150,7 +3150,7 @@ fn coordinated_display_renames_preserve_local_and_imported_execution() {
 
 #[test]
 fn coordinated_project_and_worktree_resolutions_remain_independent() {
-    // REQ-0229: refresh each distinct resolution in a shared cache without rewriting either neighbor.
+    // @verifies REQ-0229: refresh each distinct resolution in a shared cache without rewriting either neighbor.
     let f = Fixture::new();
     let mut revisions = Vec::new();
     for index in 0..4 {
@@ -3263,7 +3263,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
 #[cfg(unix)]
 #[test]
 fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
-    // REQ-0294: sync persists a moving import before terminal hook approval, even when declined.
+    // @verifies REQ-0294: sync persists a moving import before terminal hook approval, even when declined.
     use std::{
         io::{Read, Write},
         os::fd::FromRawFd,
@@ -3361,7 +3361,7 @@ fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
 #[cfg(unix)]
 #[test]
 fn coordinated_sync_preserves_governed_files_through_hook_lifecycle_and_failure() {
-    // REQ-0298: import refresh and hook creation/update/removal/failure leave the governed tree intact.
+    // @verifies REQ-0298: import refresh and hook creation/update/removal/failure leave the governed tree intact.
     use std::{collections::BTreeMap, os::unix::fs::PermissionsExt};
     fn snapshot(root: &Path, directory: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
         for entry in fs::read_dir(directory).unwrap() {
@@ -3434,8 +3434,8 @@ fn please_with_own_trust(f: &Fixture, args: &[&str]) -> std::process::Output {
 
 #[test]
 fn untrusted_repositories_block_sync_plan_and_run_before_retrieval() {
-    // REQ-0334: no retrieval happens and the error names the repository and the trust command.
-    // REQ-0337: the unattended confirmation option does not establish trust.
+    // @verifies REQ-0334: no retrieval happens and the error names the repository and the trust command.
+    // @verifies REQ-0337: the unattended confirmation option does not establish trust.
     let f = Fixture::new();
     f.untrusted_imports(&[("repository", "main")]);
     for args in [&["sync", "--yes"][..], &["run", "--plan"], &["run"]] {
@@ -3456,10 +3456,10 @@ fn untrusted_repositories_block_sync_plan_and_run_before_retrieval() {
 
 #[test]
 fn trust_commands_grant_and_revoke_trust_for_the_whole_repository() {
-    // REQ-0334: revocation blocks execution without network access.
-    // REQ-0335: the decision lives in the user store, not in the project.
-    // REQ-0336: references, directories and later revisions need no further decision.
-    // REQ-0337: only the explicit commands change trust.
+    // @verifies REQ-0334: revocation blocks execution without network access.
+    // @verifies REQ-0335: the decision lives in the user store, not in the project.
+    // @verifies REQ-0336: references, directories and later revisions need no further decision.
+    // @verifies REQ-0337: only the explicit commands change trust.
     let f = Fixture::new();
     f.untrusted_imports(&[("repository", "main")]);
     let granted = please_with_own_trust(&f, &["trust", f.remote.to_str().unwrap()]);
@@ -3496,7 +3496,7 @@ fn trust_commands_grant_and_revoke_trust_for_the_whole_repository() {
 
 #[test]
 fn repositories_are_identified_by_lexically_normalized_location() {
-    // REQ-0338: spelling variants coincide; other aliases and adapters' rules do not apply.
+    // @verifies REQ-0338: spelling variants coincide; other aliases and adapters' rules do not apply.
     use please::external::trust::identity;
     let https = identity("https://github.com/org/repo");
     for variant in [

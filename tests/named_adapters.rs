@@ -71,7 +71,7 @@ fn review(root: &Path, directory: &str, id: &str, reference: Option<&str>, param
 
 #[test]
 fn named_references_load_without_changing_legacy_defaults() {
-    // REQ-0214: explicit adapter references and the optional default resolve independently.
+    // @verifies REQ-0214: explicit adapter references and the optional default resolve independently.
     let root = project();
     adapter(root.path(), ".please", "quality", "quality-model");
     adapter(root.path(), ".please", "fast", "fast-model");
@@ -167,7 +167,7 @@ fn calls_and_saved_reports_keep_adapter_and_parameter_boundaries() {
     assert!(calls.iter().any(|(_, ids)| ids == &["d"]));
     assert!(calls.iter().any(|(_, ids)| ids == &["e"]));
     let saved = report::read(root.path()).unwrap();
-    // REQ-0339: each result names the adapter entry that produced it; the default has no ID.
+    // @verifies REQ-0339: each result names the adapter entry that produced it; the default has no ID.
     let adapters: Vec<_> = saved
         .results
         .iter()
@@ -236,7 +236,7 @@ fn commit(root: &Path) {
 
 #[test]
 fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
-    // REQ-0210: rule-set adapters cannot override local or other imported adapter definitions.
+    // @verifies REQ-0210: rule-set adapters cannot override local or other imported adapter definitions.
     let root = project();
     let remote = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
@@ -347,7 +347,7 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
 
 #[test]
 fn identical_adapters_of_different_revisions_coexist() {
-    // REQ-0210: an adapter shipped by rule sets pinned at different commits of one repository is one adapter while its definition is unchanged.
+    // @verifies REQ-0210: an adapter shipped by rule sets pinned at different commits of one repository is one adapter while its definition is unchanged.
     let root = project();
     let remote = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();

@@ -7,3 +7,6 @@ description: >-
 rationale: >-
   Readers must be able to follow the documentation to the information it
   promises.
+test_exemption: >-
+  The why-links and why-artifacts rules of the imported why ruleset verify local links, anchors and
+  requirement references.

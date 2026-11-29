@@ -47,7 +47,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(locked[0]["version"], package["version"])
 
     @unittest.skipUnless(os.name == "posix", "Native release targets are Unix")
-    # REQ-0317: archives are named by version and target and hold one same-named directory with the executable, README and license.
+    # @verifies REQ-0317: archives are named by version and target and hold one same-named directory with the executable, README and license.
     def test_packager_produces_the_archive_contract(self):
         for target in TARGETS:
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temporary:
@@ -99,7 +99,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 set_version("3.0.0", root)
 
-    # REQ-0315: the release matrix builds a native executable for each target that the requirement lists.
+    # @verifies REQ-0315: the release matrix builds a native executable for each target that the requirement lists.
     def test_native_matrix_and_archive_contract_cover_the_same_platforms(self):
         documented = re.findall(r"\(`([a-z0-9_-]+)`\)", (ROOT / "why/requirements/REQ-0315.yaml").read_text())
         self.assertEqual(set(documented), set(TARGETS))

@@ -133,14 +133,13 @@ longer holds is marked obsolete or deleted, never left in place and ignored.
 
 ## Test References
 
-Tests cite the REQ IDs they verify in source comments. Add a citation only
+Tests cite the REQ IDs they verify with the marker `@verifies REQ-NNNN` on a line of a test file. Add a citation only
 after confirming that the assertions exercise the requirement. A citation
 records representative coverage rather than proof of every clause.
 
-The `requirement-citations` rule in
-[`.please/checks/requirement-citations`](../../.please/checks/requirement-citations/check.py)
-reads line comments in Rust product tests and Python
-tooling tests and validates that cited requirement IDs exist. Every active
+The `why-citations` rule of the imported `why` ruleset reads the test files matched by `tests` in
+[`repository.yaml`](../repository.yaml)
+and validates that cited requirement IDs exist. Every active
 requirement must have either a test citation or a non-empty `test_exemption`,
 never both; the check fails on violations. Obsolete requirements are excluded
 from this obligation.

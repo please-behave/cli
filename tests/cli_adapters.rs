@@ -105,10 +105,10 @@ fn execute(root: &Path) -> report::Report {
     .unwrap()
 }
 #[test]
-// REQ-0223: requests contain review instructions and the exact response generation schema.
-// REQ-0242: requests name an existing absolute run context file.
+// @verifies REQ-0223: requests contain review instructions and the exact response generation schema.
+// @verifies REQ-0242: requests name an existing absolute run context file.
 fn why_schemas_match_adapter_transport_and_generation_constraints() {
-    // REQ-0222, REQ-0331, REQ-0332: actual version-zero messages and legacy labels.
+    // @verifies REQ-0222, REQ-0331, REQ-0332: actual version-zero messages and legacy labels.
     let root = fixture();
     tool(root.path());
     adapter(root.path(), "first", "ok", "");
@@ -152,7 +152,7 @@ print(json.dumps(response))"#,
         legacy["protocol_version"] = version.into();
         assert!(responses.is_valid(&legacy));
     }
-    // REQ-0331: unsupported versions and invalid version types are rejected, not coerced.
+    // @verifies REQ-0331: unsupported versions and invalid version types are rejected, not coerced.
     for version in unsupported_versions() {
         let mut invalid = request.clone();
         invalid["protocol_version"] = version.clone();
@@ -225,11 +225,11 @@ print(json.dumps(response))"#,
 }
 
 #[test]
-// REQ-0219: adapter arguments remain literal while review input arrives over stdin.
-// REQ-0220: a repository-relative adapter runs successfully from the project root.
+// @verifies REQ-0219: adapter arguments remain literal while review input arrives over stdin.
+// @verifies REQ-0220: a repository-relative adapter runs successfully from the project root.
 fn stdin_results_and_adapter_isolation() {
-    // REQ-0092: selected reviews execute configured executable adapters and preserve isolated results.
-    // REQ-0125: each review has its own planned call and result, including shared adapters.
+    // @verifies REQ-0092: selected reviews execute configured executable adapters and preserve isolated results.
+    // @verifies REQ-0125: each review has its own planned call and result, including shared adapters.
     let root = fixture();
     tool(root.path());
     adapter(
@@ -257,7 +257,7 @@ fn stdin_results_and_adapter_isolation() {
     assert_eq!(report::read(root.path()).unwrap().overall, Status::Pass);
 }
 #[test]
-// REQ-0227: the adapter deadline also bounds delivery to a process that never reads stdin.
+// @verifies REQ-0227: the adapter deadline also bounds delivery to a process that never reads stdin.
 fn process_and_response_errors_never_pass_and_keep_original_output() {
     for mode in [
         "malformed",
@@ -289,7 +289,7 @@ fn process_and_response_errors_never_pass_and_keep_original_output() {
             result.results
         );
         assert!(start.elapsed().as_secs() < 10, "{mode}");
-        // REQ-0131: the original output of an ERROR is retained unmasked in the report.
+        // @verifies REQ-0131: the original output of an ERROR is retained unmasked in the report.
         let item = result.results.iter().find(|r| r.kind == "review").unwrap();
         let output = |capture: &Option<please::process::Capture>| {
             capture.as_ref().map(|c| c.text.clone()).unwrap_or_default()
@@ -325,7 +325,7 @@ fn process_and_response_errors_never_pass_and_keep_original_output() {
     }
 }
 #[test]
-// REQ-0221: credentials and executables are required only after checks permit a selected review.
+// @verifies REQ-0221: credentials and executables are required only after checks permit a selected review.
 fn runtime_requirements_are_deferred_until_selected_after_checks() {
     let root = fixture();
     tool(root.path());
@@ -366,7 +366,7 @@ fn runtime_requirements_are_deferred_until_selected_after_checks() {
     assert_eq!(execute(root.path()).overall, Status::Error);
 }
 #[test]
-// REQ-0218: unknown adapter profile fields are rejected.
+// @verifies REQ-0218: unknown adapter profile fields are rejected.
 fn adapter_profileuration_is_strict_and_defaults_are_explicit() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
@@ -414,7 +414,7 @@ fn adapter_profileuration_is_strict_and_defaults_are_explicit() {
     );
 }
 #[test]
-// REQ-0224: adapter and review definitions have no authentication, model or tool settings outside the opaque parameters.
+// @verifies REQ-0224: adapter and review definitions have no authentication, model or tool settings outside the opaque parameters.
 fn authentication_model_and_tool_settings_exist_only_as_opaque_parameters() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
@@ -460,7 +460,7 @@ fn authentication_model_and_tool_settings_exist_only_as_opaque_parameters() {
     assert!(config::load(root.path()).is_ok());
 }
 #[test]
-// REQ-0123: no cost or total token budget setting exists and the report states neither.
+// @verifies REQ-0123: no cost or total token budget setting exists and the report states neither.
 fn reviews_have_no_cost_estimate_or_token_budget() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
@@ -578,8 +578,8 @@ fn unsupported_versions() -> Vec<serde_json::Value> {
 
 #[test]
 fn protocol_versions_and_complete_coverage_fail_closed_while_usage_is_tolerant() {
-    // REQ-0122: zero, negative and nonnumeric counters remain unavailable.
-    // REQ-0132: invalid and inconsistent usage counters leave the successful verdict unchanged.
+    // @verifies REQ-0122: zero, negative and nonnumeric counters remain unavailable.
+    // @verifies REQ-0132: invalid and inconsistent usage counters leave the successful verdict unchanged.
     for mode in [
         "wrong-version",
         "zero-version",
@@ -680,8 +680,8 @@ else: print(json.dumps(response))
 }
 
 #[test]
-// REQ-0225: opaque mixed JSON values reach the adapter and non-JSON values are rejected.
-// REQ-0226: review keys replace adapter keys and nested tables without changing unrelated keys.
+// @verifies REQ-0225: opaque mixed JSON values reach the adapter and non-JSON values are rejected.
+// @verifies REQ-0226: review keys replace adapter keys and nested tables without changing unrelated keys.
 fn structured_parameters_merge_per_review_without_changing_adapter_definition() {
     let root = fixture();
     write(
@@ -755,10 +755,10 @@ print(json.dumps({'protocol_version':1, 'reason':'Parameters delivered', 'findin
 }
 
 #[test]
-// REQ-0290: initialization provides no adapter profile or default adapter.
+// @verifies REQ-0290: initialization provides no adapter profile or default adapter.
 fn init_has_no_adapter_and_selected_reviews_require_explicit_configuration() {
-    // REQ-0215: a selected review without an adapter blocks execution; disabled and unselected reviews need none.
-    // REQ-0124: initialization supplies no adapter and selected reviews need an explicit adapter.
+    // @verifies REQ-0215: a selected review without an adapter blocks execution; disabled and unselected reviews need none.
+    // @verifies REQ-0124: initialization supplies no adapter and selected reviews need an explicit adapter.
     let root = fixture();
     assert!(!root.path().join(".please/adapter.toml").exists());
     assert!(config::load(root.path()).unwrap().adapter.is_none());
@@ -835,7 +835,7 @@ fn fixture_adapter_runs_from_supporting_adapter_directory() {
 }
 
 #[test]
-// REQ-0216: unknown adapter profile names fail configuration loading even on disabled reviews.
+// @verifies REQ-0216: unknown adapter profile names fail configuration loading even on disabled reviews.
 fn unknown_named_references_are_rejected_even_for_disabled_reviews() {
     let root = fixture();
     review(root.path(), "a", "missing", "check");
@@ -858,7 +858,7 @@ fn unknown_named_references_are_rejected_even_for_disabled_reviews() {
 }
 
 #[test]
-// REQ-0217: adapters require a nonempty command and a timeout within the contract bounds.
+// @verifies REQ-0217: adapters require a nonempty command and a timeout within the contract bounds.
 fn adapter_command_and_timeout_are_required_and_bounded() {
     let root = fixture();
     review(root.path(), "a", "first", "check");

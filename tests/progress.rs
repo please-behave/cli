@@ -46,8 +46,8 @@ fn named(root: &TempDir, id: &str, name: &str) {
 }
 #[test]
 fn names_are_saved_without_changing_identity_and_disambiguated_consistently() {
-    // REQ-0138: duplicate local names acquire origin and occurrence suffixes.
-    // REQ-0139: saved labels survive configuration changes and technical IDs remain in details.
+    // @verifies REQ-0138: duplicate local names acquire origin and occurrence suffixes.
+    // @verifies REQ-0139: saved labels survive configuration changes and technical IDs remain in details.
     let root = project();
     named(&root, "first", "Validation");
     named(&root, "second", "Validation");
@@ -90,7 +90,7 @@ fn names_are_saved_without_changing_identity_and_disambiguated_consistently() {
 }
 #[test]
 fn invalid_names_are_rejected_including_disabled_rules() {
-    // REQ-0136: invalid display names are rejected even for disabled rules.
+    // @verifies REQ-0136: invalid display names are rejected even for disabled rules.
     for name in [
         "".into(),
         " leading".into(),
@@ -113,10 +113,10 @@ fn invalid_names_are_rejected_including_disabled_rules() {
     }
 }
 #[test]
-// REQ-0265: run accepts the three progress modes and defaults to auto.
-// REQ-0266: auto redraw requires an interactive non-CI non-dumb terminal.
+// @verifies REQ-0265: run accepts the three progress modes and defaults to auto.
+// @verifies REQ-0266: auto redraw requires an interactive non-CI non-dumb terminal.
 fn progress_modes_are_explicit_and_auto_respects_the_output_environment() {
-    // REQ-0042: plain output never redraws in CI, non-terminal or plain mode.
+    // @verifies REQ-0042: plain output never redraws in CI, non-terminal or plain mode.
     assert!(matches!(
         Cli::try_parse_from(["please", "run"]).unwrap().command,
         please::cli::Words::Run {
@@ -161,7 +161,7 @@ fn progress_modes_are_explicit_and_auto_respects_the_output_environment() {
     ));
 }
 #[test]
-// REQ-0264: each CLI progress mode includes the display name and description.
+// @verifies REQ-0264: each CLI progress mode includes the display name and description.
 fn concise_cli_keeps_diagnostics_and_avoids_duplicate_results() {
     let root = project();
     named(&root, "first", "First check");
@@ -222,9 +222,9 @@ fn concise_cli_keeps_diagnostics_and_avoids_duplicate_results() {
     );
 }
 #[test]
-// REQ-0264: redrawn results retain the status and elapsed time in a bounded row.
-// REQ-0267: rendered progress rows stay narrower than the terminal.
-// REQ-0268: internal phases and successful exit reasons stay hidden.
+// @verifies REQ-0264: redrawn results retain the status and elapsed time in a bounded row.
+// @verifies REQ-0267: rendered progress rows stay narrower than the terminal.
+// @verifies REQ-0268: internal phases and successful exit reasons stay hidden.
 fn terminal_rows_are_bounded_and_success_replaces_running_state() {
     let mut renderer = terminal::ProgressRenderer::new(true, false, 60, 24);
     let description = "Very long description ".repeat(20);
@@ -271,7 +271,7 @@ fn terminal_rows_are_bounded_and_success_replaces_running_state() {
     );
 }
 #[test]
-// REQ-0271: an empty execution explicitly says that no rules executed.
+// @verifies REQ-0271: an empty execution explicitly says that no rules executed.
 fn empty_execution_and_integrity_failures_do_not_claim_rule_success() {
     let root = project();
     let mut report = please::verify_project_at(
@@ -372,7 +372,7 @@ fn version_line() -> String {
 #[cfg(unix)]
 #[test]
 fn github_actions_terminal_stays_append_only_with_explicit_tty() {
-    // REQ-0042: no cursor controls even with an explicit tty mode under GitHub Actions.
+    // @verifies REQ-0042: no cursor controls even with an explicit tty mode under GitHub Actions.
     let (raw, summary) = terminal_run(true);
     // A PTY translates ordinary newlines to CRLF; only escape sequences
     // or bare carriage returns would indicate interactive output here.
@@ -448,7 +448,7 @@ fn large_review_runs_use_bounded_output_without_rewriting_scrollback() {
 
 #[test]
 fn elapsed_ticks_waiting_states_and_short_boards_are_bounded() {
-    // REQ-0039: waiting and running states with completed counts are shown.
+    // @verifies REQ-0039: waiting and running states with completed counts are shown.
     let now = std::time::Instant::now();
     let mut renderer = terminal::ProgressRenderer::new(true, false, 80, 6);
     for number in 1..=12 {
@@ -513,7 +513,7 @@ fn elapsed_ticks_waiting_states_and_short_boards_are_bounded() {
 
 #[test]
 fn start_numbers_survive_out_of_order_completion_and_unstarted_results() {
-    // REQ-0039, REQ-0043: progress states and counts match the run; queued and skipped rules are not announced as started.
+    // @verifies REQ-0039, REQ-0043: progress states and counts match the run; queued and skipped rules are not announced as started.
     for redraw in [false, true] {
         let mut renderer = terminal::ProgressRenderer::new(redraw, false, 120, 24);
         let now = std::time::Instant::now();

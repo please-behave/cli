@@ -178,12 +178,12 @@ fn find<'a>(entries: &'a Value, path: &str) -> &'a Value {
 }
 
 #[test]
-// REQ-0241: executing a check produces a context that obeys the strict published schema.
-// REQ-0244: inapplicable push and commit-message sections are absent.
+// @verifies REQ-0241: executing a check produces a context that obeys the strict published schema.
+// @verifies REQ-0244: inapplicable push and commit-message sections are absent.
 fn schema_is_strict_and_requires_the_stable_sections() {
     let root = project("");
     let (_, context) = run_check(root.path());
-    // REQ-0332: newly produced contexts identify the experimental contract as version zero.
+    // @verifies REQ-0332: newly produced contexts identify the experimental contract as version zero.
     assert_eq!(context["schema_version"], 0);
     for mutation in [
         |value: &mut Value| {
@@ -203,7 +203,7 @@ fn schema_is_strict_and_requires_the_stable_sections() {
         mutation(&mut changed);
         assert!(!validator().is_valid(&changed), "{changed:#}");
     }
-    // REQ-0331: the published context contract accepts both transition versions.
+    // @verifies REQ-0331: the published context contract accepts both transition versions.
     for version in [0, 1] {
         let mut compatible = context.clone();
         compatible["schema_version"] = Value::from(version);
@@ -271,7 +271,7 @@ fn clean_workspace_reports_head_branch_and_message() {
 }
 
 #[test]
-// REQ-0243: Git change facts refer to separate files containing the actual patches.
+// @verifies REQ-0243: Git change facts refer to separate files containing the actual patches.
 fn staged_unstaged_untracked_and_partially_staged_files_are_separated() {
     let root = project("");
     let path = root.path();
@@ -362,7 +362,7 @@ fn detached_head_linked_worktree_and_shallow_clone_are_reported() {
 }
 
 #[test]
-// REQ-0324: the commit-msg run context carries the message text and file.
+// @verifies REQ-0324: the commit-msg run context carries the message text and file.
 fn commit_message_and_staged_files_reach_commit_msg() {
     let root = project("");
     let path = root.path();
@@ -411,7 +411,7 @@ fn remote(path: &Path) -> tempfile::TempDir {
 
 #[test]
 fn push_updates_describe_create_update_delete_and_unpushed_heads() {
-    // REQ-0325: push context identifies reference updates, commits and changed files.
+    // @verifies REQ-0325: push context identifies reference updates, commits and changed files.
     let root = project("");
     let path = root.path();
     let _bare = remote(path);
@@ -539,7 +539,7 @@ fn dirty_workspace_is_visible_at_pre_push() {
 }
 
 #[test]
-// REQ-0251: PLEASE_CHANGE_BASE supplies the base and removing it omits net changes.
+// @verifies REQ-0251: PLEASE_CHANGE_BASE supplies the base and removing it omits net changes.
 fn explicit_change_base_adds_net_changes_since_that_commit() {
     let root = project("");
     let path = root.path();
@@ -562,7 +562,7 @@ fn explicit_change_base_adds_net_changes_since_that_commit() {
 }
 
 #[test]
-// REQ-0246: oversized context sections and omitted patches are explicitly marked truncated.
+// @verifies REQ-0246: oversized context sections and omitted patches are explicitly marked truncated.
 fn oversized_sections_are_marked_truncated_instead_of_failing_the_run() {
     let root = project("[context]\nmax_section_bytes = 1024\n");
     let path = root.path();
@@ -586,7 +586,7 @@ fn oversized_sections_are_marked_truncated_instead_of_failing_the_run() {
 }
 
 #[test]
-// REQ-0249: retain the newest earlier runs in addition to the current run.
+// @verifies REQ-0249: retain the newest earlier runs in addition to the current run.
 fn context_retention_excludes_the_current_run() {
     for (settings, keep) in [
         ("[context]\nretain_runs = 3\n", 3),
@@ -612,7 +612,7 @@ fn context_retention_excludes_the_current_run() {
 }
 
 #[test]
-// REQ-0249: unfinished earlier runs count toward retention too.
+// @verifies REQ-0249: unfinished earlier runs count toward retention too.
 fn context_retention_counts_unfinished_earlier_runs() {
     let root = project("[context]\nretain_runs = 1\n");
     let base = root.path().join(".git/please/context");
@@ -647,7 +647,7 @@ fn context_settings_are_validated() {
 }
 
 #[test]
-// REQ-0245: unusable change bases do not fail the run and omit their section.
+// @verifies REQ-0245: unusable change bases do not fail the run and omit their section.
 fn an_unusable_change_base_omits_the_section_instead_of_failing_the_run() {
     let root = project("");
     for base in [
@@ -667,7 +667,7 @@ fn an_unusable_change_base_omits_the_section_instead_of_failing_the_run() {
 }
 
 #[test]
-// REQ-0247: context documents and patch files deny access to group and other users.
+// @verifies REQ-0247: context documents and patch files deny access to group and other users.
 fn context_and_patch_files_are_private_to_the_owner() {
     use std::os::unix::fs::PermissionsExt;
     let root = project("");
@@ -692,7 +692,7 @@ fn context_and_patch_files_are_private_to_the_owner() {
 }
 
 #[test]
-// REQ-0248: each linked worktree stores context outside the snapshot in its own Git directory.
+// @verifies REQ-0248: each linked worktree stores context outside the snapshot in its own Git directory.
 fn linked_worktrees_keep_contexts_separate_from_project_inputs() {
     let root = project("");
     let other = tempfile::tempdir().unwrap();
@@ -730,7 +730,7 @@ fn linked_worktrees_keep_contexts_separate_from_project_inputs() {
 }
 
 #[test]
-// REQ-0250: inability to create the run context ends the run with ERROR before a check starts.
+// @verifies REQ-0250: inability to create the run context ends the run with ERROR before a check starts.
 fn context_storage_failure_blocks_rule_execution() {
     let root = project("");
     let marker = tempfile::tempdir().unwrap();

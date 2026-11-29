@@ -59,7 +59,7 @@ fn verify(root: &TempDir, adapter: &Mock, fail_fast: bool) -> report::Report {
 
 #[test]
 fn invalid_dependencies_block_planning_before_execution() {
-    // REQ-0054, REQ-0055: missing, unselected, self and cyclic dependencies are rejected before any command runs.
+    // @verifies REQ-0054, REQ-0055: missing, unselected, self and cyclic dependencies are rejected before any command runs.
     for (deps, expected) in [
         (vec!["missing"], "not selected"),
         (vec!["a"], "self-dependency"),
@@ -107,7 +107,7 @@ fn reviews_cannot_declare_dependencies_even_when_disabled_or_empty() {
 #[cfg(unix)]
 #[test]
 fn chains_branching_and_resources_obey_pass_dependencies() {
-    // REQ-0032, REQ-0034, REQ-0038, REQ-0050: exact-ID dependencies and a shared resource constrain dispatch; plan identity and result order stay canonical.
+    // @verifies REQ-0032, REQ-0034, REQ-0038, REQ-0050: exact-ID dependencies and a shared resource constrain dispatch; plan identity and result order stay canonical.
     let root = project();
     let signals = tempfile::tempdir().unwrap();
     let dir = signals.path().display();
@@ -157,8 +157,8 @@ fn chains_branching_and_resources_obey_pass_dependencies() {
 #[cfg(unix)]
 #[test]
 fn originating_outcome_gates_reviews_and_skips_propagate_without_execution() {
-    // REQ-0062: prerequisite skips preserve the originating FAIL or ERROR overall outcome.
-    // REQ-0059, REQ-0060, REQ-0061: only PASS satisfies a dependency; dependents become NOT_RUN transitively naming their prerequisite.
+    // @verifies REQ-0062: prerequisite skips preserve the originating FAIL or ERROR overall outcome.
+    // @verifies REQ-0059, REQ-0060, REQ-0061: only PASS satisfies a dependency; dependents become NOT_RUN transitively naming their prerequisite.
     for (exit, fast, expected) in [
         (1, false, Status::Fail),
         (1, true, Status::Fail),
@@ -194,7 +194,7 @@ fn disable(root: &TempDir, id: &str) {
 
 #[test]
 fn plans_record_the_canonical_dependencies_of_each_check() {
-    // REQ-0058: scheduled checks carry their sorted, deduplicated dependency IDs.
+    // @verifies REQ-0058: scheduled checks carry their sorted, deduplicated dependency IDs.
     let root = project();
     check(&root, "b", &[], "exit 0");
     check(&root, "c", &[], "exit 0");
@@ -209,7 +209,7 @@ fn plans_record_the_canonical_dependencies_of_each_check() {
 
 #[test]
 fn disabled_checks_keep_dependency_syntax_validation_without_resolution() {
-    // REQ-0056: a disabled check may name an unresolvable target but not a malformed one.
+    // @verifies REQ-0056: a disabled check may name an unresolvable target but not a malformed one.
     let root = project();
     check(&root, "enabled", &[], "exit 0");
     check(&root, "off", &["nowhere"], "exit 0");
@@ -228,7 +228,7 @@ fn disabled_checks_keep_dependency_syntax_validation_without_resolution() {
 #[cfg(unix)]
 #[test]
 fn waiting_checks_leave_concurrency_slots_to_runnable_ones() {
-    // REQ-0036: a check waiting for a resource or a prerequisite occupies no slot.
+    // @verifies REQ-0036: a check waiting for a resource or a prerequisite occupies no slot.
     let root = project();
     support::write(
         root.path(),

@@ -52,7 +52,7 @@ fn run(root: &std::path::Path) -> (please::report::Report, Vec<String>) {
 }
 #[test]
 fn history_persists_and_changes_dispatch_without_changing_plan() {
-    // REQ-0032, REQ-0038, REQ-0044, REQ-0045: estimates reorder dispatch inside the worktree-local cache but not the plan or the result order.
+    // @verifies REQ-0032, REQ-0038, REQ-0044, REQ-0045: estimates reorder dispatch inside the worktree-local cache but not the plan or the result order.
     let root = project();
     let cache = root.path().join(".git/please-scheduling.json");
     let plan = planner::build(&config::load(root.path()).unwrap(), Some("check"), true)
@@ -95,7 +95,7 @@ fn history_persists_and_changes_dispatch_without_changing_plan() {
 }
 #[test]
 fn corrupt_and_unwritable_cache_never_change_verification() {
-    // REQ-0048: a corrupt or unwritable duration cache never changes the outcome.
+    // @verifies REQ-0048: a corrupt or unwritable duration cache never changes the outcome.
     let root = project();
     let cache = root.path().join(".git/please-scheduling.json");
     for contents in ["invalid JSON", r#"{"estimates":{"check":{"a":-1}}}"#] {
@@ -196,7 +196,7 @@ fn review_history_orders_calls_and_preserves_result_order() {
 
 #[test]
 fn linked_worktree_history_stays_outside_governed_files_and_is_isolated() {
-    // REQ-0045: the duration cache lives in the worktree-local Git directory.
+    // @verifies REQ-0045: the duration cache lives in the worktree-local Git directory.
     let root = project();
     assert!(
         support::command("git")
@@ -247,7 +247,7 @@ fn linked_worktree_history_stays_outside_governed_files_and_is_isolated() {
 
 #[test]
 fn remaining_dependency_path_orders_dispatch_without_overriding_eligibility() {
-    // REQ-0044, REQ-0046: the longest remaining path decides the order among runnable
+    // @verifies REQ-0044, REQ-0046: the longest remaining path decides the order among runnable
     // checks, and an estimate never lets a check start before its prerequisite passed.
     let root = project();
     support::check(root.path(), "c", &["check"], "exit 0");
@@ -276,7 +276,7 @@ fn remaining_dependency_path_orders_dispatch_without_overriding_eligibility() {
 
 #[test]
 fn scheduling_priorities_and_estimates_are_not_configurable() {
-    // REQ-0049: neither rules nor the project configuration accept scheduling settings.
+    // @verifies REQ-0049: neither rules nor the project configuration accept scheduling settings.
     for (file, setting) in [
         (".please/checks/a/rule.toml", "priority = 5\n"),
         (".please/checks/a/rule.toml", "estimated_duration_ms = 5\n"),
@@ -388,7 +388,7 @@ fn gated_run(
 
 #[test]
 fn fail_fast_fast_lane_refills_independently_of_long_path_slots() {
-    // REQ-0333, REQ-0044, REQ-0030, REQ-0046: one slot stays shortest-first,
+    // @verifies REQ-0333, REQ-0044, REQ-0030, REQ-0046: one slot stays shortest-first,
     // while the other stays longest-path-first, whichever worker finishes first.
     let rules = [
         ("a", 1000, None, &[][..]),
@@ -422,7 +422,7 @@ fn fail_fast_fast_lane_refills_independently_of_long_path_slots() {
 
 #[test]
 fn fast_lane_preserves_complete_serial_and_equal_estimate_order() {
-    // REQ-0333, REQ-0044: complete and serial runs retain the existing order;
+    // @verifies REQ-0333, REQ-0044: complete and serial runs retain the existing order;
     // equal estimates use canonical IDs, including without local history.
     let rules = [
         ("a", 1000, None, &[][..]),
@@ -454,7 +454,7 @@ fn fast_lane_preserves_complete_serial_and_equal_estimate_order() {
 
 #[test]
 fn fast_lane_skips_resource_and_dependency_waiters_without_reserving_capacity() {
-    // REQ-0333, REQ-0046, REQ-0030: even very small estimates cannot override
+    // @verifies REQ-0333, REQ-0046, REQ-0030: even very small estimates cannot override
     // prerequisites or locks, and long checks may occupy the fast lane.
     let rules = [
         ("a", 1000, Some("shared"), &[][..]),
@@ -496,7 +496,7 @@ fn fast_lane_skips_resource_and_dependency_waiters_without_reserving_capacity() 
 
 #[test]
 fn short_fast_lane_failure_stops_pending_checks_and_drains_running_work() {
-    // REQ-0333, REQ-0068, REQ-0073, REQ-0086: an early short failure
+    // @verifies REQ-0333, REQ-0068, REQ-0073, REQ-0086: an early short failure
     // stops dispatch, retains pending results, and lets the long worker finish.
     let root = project();
     support::check(

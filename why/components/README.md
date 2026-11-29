@@ -79,9 +79,9 @@ could ever see violated does not belong here.
 ## How it stays current
 
 The `why` ruleset validates component files against the Why specification and
-resolves their references. The `component-consistency` rule in
-[`.please/checks/component-consistency`](../../.please/checks/component-consistency/check.py)
-runs at pre-commit, pre-push and in CI. It fails when
+resolves their references. The `component-consistency` rule of the imported `why` ruleset reads the `code` and `tests`
+patterns in [`repository.yaml`](../repository.yaml)
+and runs at pre-commit, pre-push and in CI. It fails when
 
 - a compiled file belongs to no component or to more than one,
 - a listed file is not part of the compiled product, or

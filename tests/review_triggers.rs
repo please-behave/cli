@@ -85,7 +85,7 @@ fn plan(root: &Path, base: Option<&str>) -> Plan {
 
 #[test]
 fn exact_glob_multiple_patterns_and_invalid_configuration() {
-    // REQ-0171: portable trigger grammar is case-sensitive and rejects invalid local and disabled configurations.
+    // @verifies REQ-0171: portable trigger grammar is case-sensitive and rejects invalid local and disabled configurations.
     let paths = ["docs/a/b.md", "readme.md", ".hidden", "naïve.md"]
         .into_iter()
         .map(String::from)
@@ -147,7 +147,7 @@ fn exact_glob_multiple_patterns_and_invalid_configuration() {
 
 #[test]
 fn net_comparison_covers_commits_worktree_add_delete_rename_and_unusual_names() {
-    // REQ-0174: base comparisons include net staged, unstaged, untracked and governance changes but exclude ignored data and reports.
+    // @verifies REQ-0174: base comparisons include net staged, unstaged, untracked and governance changes but exclude ignored data and reports.
     let root = fixture();
     for name in ["modified", "deleted", "old", "staged", "reverted"] {
         write(root.path(), name, "before\n");
@@ -204,7 +204,7 @@ fn net_comparison_covers_commits_worktree_add_delete_rename_and_unusual_names() 
 
 #[test]
 fn renames_select_reviews_matching_either_path() {
-    // REQ-0175: moving a file selects a review watching the old or the new path.
+    // @verifies REQ-0175: moving a file selects a review watching the old or the new path.
     let root = fixture();
     git(root.path(), &["mv", "evidence", "renamed"]);
     for watched in ["evidence", "renamed"] {
@@ -224,7 +224,7 @@ fn renames_select_reviews_matching_either_path() {
 
 #[test]
 fn equal_base_trees_keep_distinct_resolved_commits_in_plan_identity() {
-    // REQ-0179: even equal base trees retain their resolved commit in the plan identity.
+    // @verifies REQ-0179: even equal base trees retain their resolved commit in the plan identity.
     let root = fixture();
     let first = git(root.path(), &["rev-parse", "HEAD"]);
     let output = support::command("git")
@@ -268,7 +268,7 @@ fn equal_base_trees_keep_distinct_resolved_commits_in_plan_identity() {
 
 #[test]
 fn preview_and_execution_agree_and_nonmatches_need_no_adapter_or_context() {
-    // REQ-0153, REQ-0177: preview and execution agree; nonmatching reviews need no setup.
+    // @verifies REQ-0153, REQ-0177: preview and execution agree; nonmatching reviews need no setup.
     let root = fixture();
     review(
         root.path(),
@@ -507,7 +507,7 @@ fn matched_triggers_execute_through_adapter_boundary() {
 
 #[test]
 fn unreliable_index_flags_block_comparison() {
-    // REQ-0176: assume-unchanged and skip-worktree flags block comparison and execution rather than omit reviews.
+    // @verifies REQ-0176: assume-unchanged and skip-worktree flags block comparison and execution rather than omit reviews.
     let root = fixture();
     review(
         root.path(),
@@ -567,7 +567,7 @@ fn non_utf8_names_block_comparison() {
 
 #[test]
 fn imported_patterns_share_validation_and_consumer_paths() {
-    // REQ-0171: imported trigger patterns undergo the same grammar validation.
+    // @verifies REQ-0171: imported trigger patterns undergo the same grammar validation.
     let root = fixture();
     let remote = fixture();
     let cache = tempfile::tempdir().unwrap();

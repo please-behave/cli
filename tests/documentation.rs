@@ -110,7 +110,7 @@ fn project() -> TempDir {
 }
 #[test]
 fn initialized_configuration_matches_project_and_rule_schemas() {
-    // REQ-0327: the initialized configuration follows the configuration contracts.
+    // @verifies REQ-0327: the initialized configuration follows the configuration contracts.
     let root = project();
     let mut config = config::load(root.path()).unwrap().config;
     assert!(config.publish.is_none());
@@ -156,7 +156,7 @@ fn context_retention_default_matches_the_project_schema() {
 
 #[test]
 fn project_schema_and_loader_agree_on_types_bounds_and_unknown_fields() {
-    // REQ-0366: target declarations use the same bounds in the schema and loader.
+    // @verifies REQ-0366: target declarations use the same bounds in the schema and loader.
     let root = project();
     let schema = project_schema();
     let validator = jsonschema::validator_for(&schema).unwrap();
@@ -344,7 +344,7 @@ fn rule_schema_preserves_common_structure_and_implementation_exclusivity() {
 
 #[test]
 fn rule_version_contract_matches_local_loading() {
-    // REQ-0351: optional versions are retained, and invalid values identify the rule.
+    // @verifies REQ-0351: optional versions are retained, and invalid values identify the rule.
     let root = project();
     let validator = support::rule_contract_validator();
     let path = ".please/checks/source-directory/rule.toml";

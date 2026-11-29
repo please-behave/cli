@@ -1,4 +1,4 @@
-//! REQ-0133: the run closes with a bounded failure summary.
+//! @verifies REQ-0133: the run closes with a bounded failure summary.
 mod support;
 use please::{
     process::Capture,
@@ -79,7 +79,7 @@ fn standard_output_and_then_the_reason_are_the_fallbacks() {
 }
 
 #[test]
-// REQ-0269: failed reviews show reasons and findings without raw adapter noise.
+// @verifies REQ-0269: failed reviews show reasons and findings without raw adapter noise.
 fn a_review_fail_shows_its_reason_and_findings_not_its_output() {
     let mut review = item(
         "consistency",
@@ -127,7 +127,7 @@ fn a_review_error_without_structure_is_treated_like_a_check() {
 }
 
 #[test]
-// REQ-0261: a blocking ERROR outranks a blocking FAIL.
+// @verifies REQ-0261: a blocking ERROR outranks a blocking FAIL.
 fn several_failures_are_counted_but_only_the_first_is_detailed() {
     let mut first = item("a", "check", Status::Fail, "x");
     first.stderr = capture("first cause");

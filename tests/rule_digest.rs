@@ -1,4 +1,4 @@
-// REQ-0352 REQ-0353
+// @verifies REQ-0352 REQ-0353
 #[path = "../src/rule_digest/canonical.rs"]
 mod canonical;
 mod support;

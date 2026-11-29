@@ -124,7 +124,7 @@ fn point_is(point: &str) -> String {
 
 #[test]
 fn post_write_interference_fails_verification() {
-    // REQ-0301: a replaced hook changed before inspection must never report success.
+    // @verifies REQ-0301: a replaced hook changed before inspection must never report success.
     let root = project(&["pre-commit"]);
     let p = config::load(root.path()).unwrap();
     let plan = reconciliation::inspect(&p).unwrap();
@@ -142,7 +142,7 @@ fn post_write_interference_fails_verification() {
 
 #[test]
 fn staged_and_later_hooks_are_revalidated_before_writing() {
-    // REQ-0302: edits after staging and after an earlier write survive stale plans.
+    // @verifies REQ-0302: edits after staging and after an earlier write survive stale plans.
     for interfere_at in [0, 1] {
         let root = project(&["pre-commit", "pre-push"]);
         let p = config::load(root.path()).unwrap();
@@ -173,7 +173,7 @@ fn staged_and_later_hooks_are_revalidated_before_writing() {
 
 #[test]
 fn failed_write_restores_every_changed_hook_and_cleans_staging() {
-    // REQ-0303: restore both existing bytes/mode and the absence of a created hook.
+    // @verifies REQ-0303: restore both existing bytes/mode and the absence of a created hook.
     let root = project(&["commit-msg", "pre-commit", "pre-push"]);
     let original = "#!/bin/sh\n# original hook\n";
     let path = hook(root.path(), "commit-msg");
@@ -212,7 +212,7 @@ fn failed_write_restores_every_changed_hook_and_cleans_staging() {
 
 #[test]
 fn rollback_reports_every_unrestorable_path_and_continues_restoring() {
-    // REQ-0303: report each failed restoration while still restoring other hooks.
+    // @verifies REQ-0303: report each failed restoration while still restoring other hooks.
     for blocked in [vec!["commit-msg", "pre-commit"], vec!["pre-commit"]] {
         let root = project(&["commit-msg", "pre-commit", "pre-push"]);
         let p = config::load(root.path()).unwrap();
@@ -304,9 +304,9 @@ fn obsolete_hooks_are_rejected_and_adapter_validation_is_preserved() {
 }
 
 #[test]
-// REQ-0297: synchronized hooks neither prompt nor change their modification time.
+// @verifies REQ-0297: synchronized hooks neither prompt nor change their modification time.
 fn approval_updates_removals_and_idempotency() {
-    // REQ-0292, REQ-0305: changes need approval; hook presence follows effective assignments.
+    // @verifies REQ-0292, REQ-0305: changes need approval; hook presence follows effective assignments.
     let root = project(&["pre-commit"]);
     let p = config::load(root.path()).unwrap();
     let mut prompted = 0;
@@ -360,7 +360,7 @@ fn approval_updates_removals_and_idempotency() {
 }
 
 #[test]
-// REQ-0311: installing and removing a managed section preserves foreign bytes and permissions.
+// @verifies REQ-0311: installing and removing a managed section preserves foreign bytes and permissions.
 fn mixed_ownership_preserves_bytes_permissions_and_custom_exit_behavior() {
     let root = project(&["pre-commit"]);
     let path = hook(root.path(), "pre-commit");
@@ -389,7 +389,7 @@ fn mixed_ownership_preserves_bytes_permissions_and_custom_exit_behavior() {
 }
 
 #[test]
-// REQ-0309: malformed and duplicated markers or non-sh scripts stop reconciliation without overwriting hooks.
+// @verifies REQ-0309: malformed and duplicated markers or non-sh scripts stop reconciliation without overwriting hooks.
 fn conflicts_preserve_all_hooks_before_confirmation() {
     let root = project(&["pre-commit", "pre-push"]);
     let path = hook(root.path(), "pre-push");
@@ -425,8 +425,8 @@ fn conflicts_preserve_all_hooks_before_confirmation() {
 }
 
 #[test]
-// REQ-0308: an outside hooks path is rejected without writing there.
-// REQ-0309: symlinked, nonregular and foreign-owned hooks are conflicts.
+// @verifies REQ-0308: an outside hooks path is rejected without writing there.
+// @verifies REQ-0309: symlinked, nonregular and foreign-owned hooks are conflicts.
 fn unsafe_paths_symlinks_and_foreign_ownership_fail_safely() {
     let root = project(&["pre-commit"]);
     let outside = tempfile::tempdir().unwrap();
@@ -454,9 +454,9 @@ fn unsafe_paths_symlinks_and_foreign_ownership_fail_safely() {
 }
 
 #[test]
-// REQ-0299: direct Git-backed runs reject unapproved hook drift before executing checks.
+// @verifies REQ-0299: direct Git-backed runs reject unapproved hook drift before executing checks.
 fn commands_block_checks_on_noninteractive_drift_and_keep_plan_read_only() {
-    // REQ-0154: previews succeed without prompting for or reconciling missing hooks.
+    // @verifies REQ-0154: previews succeed without prompting for or reconciling missing hooks.
     let root = project(&["pre-commit"]);
     support::check(
         root.path(),
@@ -487,7 +487,7 @@ fn commands_block_checks_on_noninteractive_drift_and_keep_plan_read_only() {
 }
 
 #[test]
-// REQ-0313: a drifted hook fails with sync instructions and leaves its bytes unchanged.
+// @verifies REQ-0313: a drifted hook fails with sync instructions and leaves its bytes unchanged.
 fn real_commit_hooks_forward_message_path_and_preserve_index_and_worktree() {
     let root = project(&["pre-commit", "commit-msg"]);
     checker(
@@ -533,7 +533,7 @@ esac
 }
 
 #[test]
-// REQ-0306: a failing pre-push check blocks the push before the remote ref is created.
+// @verifies REQ-0306: a failing pre-push check blocks the push before the remote ref is created.
 fn actual_push_hook_blocks_and_allows_pushes() {
     let root = project(&["pre-push"]);
     let remote = tempfile::tempdir().unwrap();
@@ -579,7 +579,7 @@ fn actual_push_hook_blocks_and_allows_pushes() {
 }
 
 #[test]
-// REQ-0307: Git resolves installed hooks in configured paths and linked worktrees.
+// @verifies REQ-0307: Git resolves installed hooks in configured paths and linked worktrees.
 fn custom_hooks_directory_and_worktrees_use_git_resolution() {
     let root = project(&["pre-commit"]);
     ok(git(
@@ -623,8 +623,8 @@ fn custom_hooks_directory_and_worktrees_use_git_resolution() {
 }
 
 #[test]
-// REQ-0306: an unavailable Please executable blocks a real Git commit.
-// REQ-0312: invalid wrapper paths and mismatched execution points reject hook invocation.
+// @verifies REQ-0306: an unavailable Please executable blocks a real Git commit.
+// @verifies REQ-0312: invalid wrapper paths and mismatched execution points reject hook invocation.
 fn invocation_validation_recursion_and_missing_executable_block_commits() {
     let root = project(&["pre-commit"]);
     synchronize(root.path());
@@ -789,7 +789,7 @@ fn actual_terminal_approval_and_rejection_gate_execution() {
         &["pre-commit", "pre-push"],
         "git config --local please.executed yes\n",
     );
-    // REQ-0293: declined terminal approval preserves the prior report.
+    // @verifies REQ-0293: declined terminal approval preserves the prior report.
     let previous = root.path().join(".please/reports/1.json");
     fs::write(&previous, "prior report").unwrap();
     assert_eq!(
@@ -815,9 +815,9 @@ fn actual_terminal_approval_and_rejection_gate_execution() {
 }
 
 #[test]
-// REQ-0282: sync installs hooks without executing the configured failing check.
-// REQ-0291: hook creation and removal report changes; repeated sync reports no-op.
-// REQ-0295: --yes applies the displayed hook plan without a terminal or prompt.
+// @verifies REQ-0282: sync installs hooks without executing the configured failing check.
+// @verifies REQ-0291: hook creation and removal report changes; repeated sync reports no-op.
+// @verifies REQ-0295: --yes applies the displayed hook plan without a terminal or prompt.
 fn auto_approve_reconciles_noninteractively_without_executing_rules() {
     let root = project(&["pre-commit", "commit-msg", "pre-push"]);
     checker(
@@ -826,7 +826,7 @@ fn auto_approve_reconciles_noninteractively_without_executing_rules() {
     );
     let report = root.path().join(".please/reports/1.json");
     fs::write(&report, "prior report").unwrap();
-    // REQ-0293: unavailable confirmation exits 2 without replacing the report.
+    // @verifies REQ-0293: unavailable confirmation exits 2 without replacing the report.
     assert_eq!(cli(root.path(), &["sync"]).status.code(), Some(2));
     assert_eq!(fs::read_to_string(&report).unwrap(), "prior report");
     assert!(!hook(root.path(), "pre-commit").exists());
@@ -880,7 +880,7 @@ fn auto_approve_reconciles_noninteractively_without_executing_rules() {
 }
 
 #[test]
-// REQ-0293: hook conflicts and invalid configuration exit 2 and preserve the prior report.
+// @verifies REQ-0293: hook conflicts and invalid configuration exit 2 and preserve the prior report.
 fn auto_approve_preserves_conflicts_and_full_configuration_validation() {
     let root = project(&["pre-commit", "pre-push"]);
     let path = hook(root.path(), "pre-push");
@@ -921,9 +921,9 @@ fn auto_approve_cannot_bypass_hook_recursion_protection() {
 }
 
 #[test]
-// REQ-0304: all three supported Git events install and execute their own rules.
+// @verifies REQ-0304: all three supported Git events install and execute their own rules.
 fn fixed_hooks_select_only_their_own_effective_rules() {
-    // REQ-0147: each managed hook runs only its own point and rejects a mismatched association.
+    // @verifies REQ-0147: each managed hook runs only its own point and rejects a mismatched association.
     let root = project(&["check", "first"]);
     // A local Rule Set overrides the Rule's own custom assignment.
     fs::create_dir_all(root.path().join(".please/rule-sets")).unwrap();
@@ -968,7 +968,7 @@ fn fixed_hooks_select_only_their_own_effective_rules() {
 }
 
 #[test]
-// REQ-0314: checks cannot recursively start execution or synchronization in the same repository.
+// @verifies REQ-0314: checks cannot recursively start execution or synchronization in the same repository.
 fn direct_execution_blocks_nested_execution_and_reconciliation() {
     for point in ["check", "first", "pre-push"] {
         for nested in [format!("run --at {point}"), "sync --yes".into()] {
@@ -1027,9 +1027,9 @@ fn only_effective_builtin_assignments_require_hooks() {
 }
 
 #[test]
-// REQ-0299: custom and check points execute without inspecting or changing missing or stale hooks.
+// @verifies REQ-0299: custom and check points execute without inspecting or changing missing or stale hooks.
 fn explicit_points_execute_noninteractively_without_inspecting_or_changing_hooks() {
-    // REQ-0148: check and custom points execute with missing, stale or unusable hook locations.
+    // @verifies REQ-0148: check and custom points execute with missing, stale or unusable hook locations.
     let root = project(&["pre-commit"]);
     support::check(
         root.path(),
@@ -1079,7 +1079,7 @@ fn explicit_points_execute_noninteractively_without_inspecting_or_changing_hooks
 }
 
 #[test]
-// REQ-0310: each installed hook has one delimited section identifying its owning repository.
+// @verifies REQ-0310: each installed hook has one delimited section identifying its owning repository.
 fn managed_sections_identify_the_repository() {
     assert_eq!(
         reconciliation::GIT_EVENTS

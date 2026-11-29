@@ -95,7 +95,7 @@ fn token_endpoint(status: u16, body: &'static str) -> Agent {
 }
 
 #[test]
-// REQ-0358: request a token with the normalized audience and treat it as sensitive.
+// @verifies REQ-0358: request a token with the normalized audience and treat it as sensitive.
 fn obtains_a_gateway_scoped_bearer() {
     let agent = token_endpoint(200, r#"{"value":"fixture.id.token"}"#);
     let gateway = "https://Gateway.Example:8443/v0/attestations"
@@ -109,7 +109,7 @@ fn obtains_a_gateway_scoped_bearer() {
 }
 
 #[test]
-// REQ-0358: failing, redirecting and malformed responses omit credential values.
+// @verifies REQ-0358: failing, redirecting and malformed responses omit credential values.
 fn rejects_unusable_responses_without_disclosing_credentials() {
     let gateway = "https://Gateway.Example:8443/v0/rule-registrations"
         .parse()

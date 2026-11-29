@@ -191,7 +191,7 @@ fn assert_no_request(listener: &TcpListener) {
 }
 
 #[test]
-// REQ-0364, REQ-0365: delivery uses HEAD or the exact supplied object ID and checks the receipt.
+// @verifies REQ-0364, REQ-0365: delivery uses HEAD or the exact supplied object ID and checks the receipt.
 fn records_release_facts_without_a_saved_report() {
     let listener = listen();
     let root = fixture(None);
@@ -247,7 +247,7 @@ fn records_release_facts_without_a_saved_report() {
 }
 
 #[test]
-// REQ-0364, REQ-0365: validate local prerequisites and distinguish receipt and transport failures.
+// @verifies REQ-0364, REQ-0365: validate local prerequisites and distinguish receipt and transport failures.
 fn release_errors_use_publish_exit_codes() {
     let listener = listen();
     let url = gateway_url(&listener);
@@ -326,7 +326,7 @@ fn release_errors_use_publish_exit_codes() {
 }
 
 #[test]
-// REQ-0368, REQ-0369: report the deployed subject independently of the sender's repository.
+// @verifies REQ-0368, REQ-0369: report the deployed subject independently of the sender's repository.
 fn records_deployment_facts_with_versions_and_full_commits() {
     let root = fixture(Some("example.org/Infrastructure/Owner"));
     let listener = listen();
@@ -391,7 +391,7 @@ fn records_deployment_facts_with_versions_and_full_commits() {
 }
 
 #[test]
-// REQ-0368, REQ-0369: invalid arguments never reach the gateway and technical errors exit 2.
+// @verifies REQ-0368, REQ-0369: invalid arguments never reach the gateway and technical errors exit 2.
 fn deployment_errors_use_gateway_exit_codes() {
     let listener = listen();
     let url = gateway_url(&listener);
@@ -530,7 +530,7 @@ fn deployment_errors_use_gateway_exit_codes() {
 }
 
 #[test]
-// REQ-0349, REQ-0358: gateway commands select OIDC without an API key and require HTTPS.
+// @verifies REQ-0349, REQ-0358: gateway commands select OIDC without an API key and require HTTPS.
 fn oidc_delivery_requires_workflow_permission_and_a_secure_token_endpoint() {
     const URL_ENV: &str = "ACTIONS_ID_TOKEN_REQUEST_URL";
     const TOKEN_ENV: &str = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
@@ -644,7 +644,7 @@ fn registration_exchange(
 }
 
 #[test]
-// REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes.
+// @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes.
 fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
     let root = registration_fixture();
     let project = root.path();
@@ -787,7 +787,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
 }
 
 #[test]
-// REQ-0366, REQ-0367: a target-only project reports each ordered, authenticated outcome.
+// @verifies REQ-0366, REQ-0367: a target-only project reports each ordered, authenticated outcome.
 fn registers_targets_without_rules_and_rejects_invalid_receipts() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path();
@@ -853,7 +853,7 @@ fn registers_targets_without_rules_and_rejects_invalid_receipts() {
 }
 
 #[test]
-// REQ-0366: invalid target declarations prevent even an otherwise valid rule batch.
+// @verifies REQ-0366: invalid target declarations prevent even an otherwise valid rule batch.
 fn rejects_invalid_targets_before_sending_any_batch() {
     let root = registration_fixture();
     let project = root.path();
@@ -878,7 +878,7 @@ fn rejects_invalid_targets_before_sending_any_batch() {
 }
 
 #[test]
-// REQ-0360: missing set inputs fail preparation even when rules could be registered.
+// @verifies REQ-0360: missing set inputs fail preparation even when rules could be registered.
 fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
     let listener = listen();
     let root = registration_fixture();
@@ -915,7 +915,7 @@ fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
 }
 
 #[test]
-// REQ-0355, REQ-0356, REQ-0357: explicitly send one committed batch and process independent outcomes.
+// @verifies REQ-0355, REQ-0356, REQ-0357: explicitly send one committed batch and process independent outcomes.
 fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_versions() {
     let listener = listen();
     let root = registration_fixture();
@@ -996,7 +996,7 @@ fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_v
 }
 
 #[test]
-// REQ-0356: any missing metadata or dirty rule input blocks the complete request.
+// @verifies REQ-0356: any missing metadata or dirty rule input blocks the complete request.
 fn rejects_missing_metadata_and_changes_before_sending() {
     let listener = listen();
     let url = gateway_url(&listener);
@@ -1044,7 +1044,7 @@ fn rejects_missing_metadata_and_changes_before_sending() {
 }
 
 #[test]
-// REQ-0355, REQ-0357: delivery failures and receipt failures are distinct and redact external data.
+// @verifies REQ-0355, REQ-0357: delivery failures and receipt failures are distinct and redact external data.
 fn registration_errors_do_not_expose_credentials_or_follow_redirects() {
     let listener = listen();
     let root = registration_fixture();
@@ -1105,7 +1105,7 @@ fn assert_output(output: &Output, code: i32, message: &str) {
 }
 
 #[test]
-// REQ-0345, REQ-0284: the destination is required at invocation and rejected in project settings.
+// @verifies REQ-0345, REQ-0284: the destination is required at invocation and rejected in project settings.
 fn requires_a_gateway_argument_and_rejects_a_configured_gateway() {
     let listener = listen();
     let url = gateway_url(&listener);
@@ -1130,7 +1130,7 @@ fn requires_a_gateway_argument_and_rejects_a_configured_gateway() {
 }
 
 #[test]
-// REQ-0345: invalid destinations are rejected without showing their values or making requests.
+// @verifies REQ-0345: invalid destinations are rejected without showing their values or making requests.
 fn rejects_invalid_gateway_origins_without_disclosing_the_url() {
     let listener = listen();
     let address = listener.local_addr().unwrap();
@@ -1160,7 +1160,7 @@ fn rejects_invalid_gateway_origins_without_disclosing_the_url() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0345, REQ-0346, REQ-0363: deliver the newest failed run with no Rule Set field when no sets were bound.
+// @verifies REQ-0345, REQ-0346, REQ-0363: deliver the newest failed run with no Rule Set field when no sets were bound.
 fn projects_newest_failed_report_and_preserves_saved_evidence() {
     let listener = listen();
     let root = fixture(Some("fixture.example/owner/repo"));
@@ -1267,7 +1267,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
 
 #[cfg(unix)]
 #[test]
-// REQ-0354, REQ-0346, REQ-0363: publish saved rule metadata and versioned local and imported set bindings.
+// @verifies REQ-0354, REQ-0346, REQ-0363: publish saved rule metadata and versioned local and imported set bindings.
 fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     use please::rule_digest::{self, RuleSource};
 
@@ -1475,7 +1475,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
 }
 
 #[test]
-// REQ-0348: normalize the fetch URL for origin and refuse local or missing origins without an override.
+// @verifies REQ-0348: normalize the fetch URL for origin and refuse local or missing origins without an override.
 fn derives_repository_from_multiple_git_remote_forms() {
     let listener = listen();
     let root = fixture(None);
@@ -1540,7 +1540,7 @@ fn derives_repository_from_multiple_git_remote_forms() {
 }
 
 #[test]
-// REQ-0347, REQ-0349: saved HEAD, current files and a usable environment key precede any request.
+// @verifies REQ-0347, REQ-0349: saved HEAD, current files and a usable environment key precede any request.
 fn rejects_unavailable_or_stale_evidence_and_credentials_before_delivery() {
     let listener = listen();
     let root = fixture(Some("fixture.example/owner/repo"));
@@ -1573,7 +1573,7 @@ fn rejects_unavailable_or_stale_evidence_and_credentials_before_delivery() {
 }
 
 #[test]
-// REQ-0349, REQ-0350: distinguish delivery failures without echoing a credential or response body.
+// @verifies REQ-0349, REQ-0350: distinguish delivery failures without echoing a credential or response body.
 fn reports_delivery_failures_without_exposing_credentials() {
     let listener = listen();
     let root = fixture(Some("fixture.example/owner/repo"));

@@ -16,3 +16,10 @@ linked:
     source: github:please-behave/why
   - alias: why-spec
     source: github:why-first/why
+code:
+  - src/**
+tests:
+  - tests/**
+  - .please/checks/**/test_*.py
+  - .github/scripts/test_*.py
+  - tools/**/test_*.py
