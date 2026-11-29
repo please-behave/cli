@@ -5,7 +5,7 @@ and configured deployment targets from the root of their Git working tree. The
 owner invokes it from CI. It has no execution point or Git hook and runs independently
 of verification and attestation publication (why:DEC-0012).
 
-The command shares the [delivery settings and HTTP origin rules](document.md#publishing-evidence)
+The command shares the [delivery settings and HTTP origin rules](../report/document.md#publishing-evidence)
 of `please publish`. The origin is required on every invocation. `[publish]`
 selects the authentication method and can override the
 repository identity derived from the network Git origin. The identity used for

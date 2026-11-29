@@ -89,7 +89,7 @@ The [Report API](../report/document.md) defines numbering and removal.
 
 The optional `[publish]` table supplies settings for
 [`please publish`](../report/document.md#publishing-evidence),
-[`please register`](../report/registration.md),
+[`please register`](../release-facts/registration.md),
 [`please record release`](../release-facts/record.md) and
 [`please record deployment`](../release-facts/deployment.md). Each command takes the required
 `--gateway-url` argument on the command line. A `gateway_url` entry in this
@@ -122,7 +122,7 @@ continue with letters, digits, dots, underscores or hyphens. Names are case
 sensitive. An optional description contains 1 to 512 Unicode characters and
 excludes NUL. The CLI preserves both values as supplied.
 
-CI submits these declarations through [`please register`](../report/registration.md#deployment-targets).
+CI submits these declarations through [`please register`](../release-facts/registration.md#deployment-targets).
 
 ## Execution points and explicit imports
 

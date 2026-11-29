@@ -18,3 +18,16 @@ contracts:
       - REQ-0358
       - REQ-0368
       - REQ-0369
+  - id: CON-0014
+    name: Rule, Rule Set and Deployment Target Registration
+    document: registration.md
+    requirements:
+      - REQ-0349
+      - REQ-0355
+      - REQ-0356
+      - REQ-0357
+      - REQ-0358
+      - REQ-0360
+      - REQ-0361
+      - REQ-0366
+      - REQ-0367

@@ -132,7 +132,7 @@ release and contributes no verification evidence of its own.
 
 A deployment target belongs to the repository that deploys the software. The
 owner declares the target in its [project configuration](contracts/configuration/project.md#deployment-targets)
-and registers it from CI with [`please register`](contracts/report/registration.md#deployment-targets).
+and registers it from CI with [`please register`](contracts/release-facts/registration.md#deployment-targets).
 The authenticated owner and case-sensitive name identify a target (why:DEC-0022).
 
 ## Deployment Fact
