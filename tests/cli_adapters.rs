@@ -63,7 +63,7 @@ assert not [name for name in os.environ if name.startswith('PLEASE_')]
 if mode == 'unread':
     time.sleep(30)
 request = json.load(sys.stdin)
-assert request['protocol_version'] == 0
+assert request['protocol_version'] == 1
 assert request['execution_point'] == 'check' and os.path.isfile(request['context_file'])
 assert os.path.isabs(request['context_file'])
 prompt = request['prompt']
@@ -108,7 +108,7 @@ fn execute(root: &Path) -> report::Report {
 // @verifies REQ-0223: requests contain review instructions and the exact response generation schema.
 // @verifies REQ-0242: requests name an existing absolute run context file.
 fn why_schemas_match_adapter_transport_and_generation_constraints() {
-    // @verifies REQ-0222, REQ-0331, REQ-0332: actual version-zero messages and legacy labels.
+    // @verifies REQ-0222, REQ-0331, REQ-0332: actual messages carry the declared version and no other label is accepted.
     let root = fixture();
     tool(root.path());
     adapter(root.path(), "first", "ok", "");
@@ -142,16 +142,8 @@ print(json.dumps(response))"#,
     let responses = jsonschema::validator_for(&response_schema).unwrap();
     requests.validate(&request).unwrap();
     responses.validate(&response).unwrap();
-    assert_eq!(request["protocol_version"], 0);
-    assert_eq!(response["protocol_version"], 0);
-    for version in [0, 1] {
-        let mut legacy = request.clone();
-        legacy["protocol_version"] = version.into();
-        assert!(requests.is_valid(&legacy));
-        let mut legacy = response.clone();
-        legacy["protocol_version"] = version.into();
-        assert!(responses.is_valid(&legacy));
-    }
+    assert_eq!(request["protocol_version"], 1);
+    assert_eq!(response["protocol_version"], 1);
     // @verifies REQ-0331: unsupported versions and invalid version types are rejected, not coerced.
     for version in unsupported_versions() {
         let mut invalid = request.clone();
@@ -570,8 +562,9 @@ fn unsupported_versions() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!(true),
         serde_json::json!(-1),
+        serde_json::json!(0),
         serde_json::json!(2),
-        serde_json::json!("0"),
+        serde_json::json!("1"),
         serde_json::Value::Null,
     ]
 }
@@ -645,7 +638,7 @@ else: print(json.dumps(response))
             result.overall,
             if matches!(
                 mode,
-                "valid-usage" | "bad-usage" | "zero-usage" | "explanation" | "zero-version"
+                "valid-usage" | "bad-usage" | "zero-usage" | "explanation"
             ) {
                 Status::Pass
             } else {
@@ -713,7 +706,7 @@ fn structured_parameters_merge_per_review_without_changing_adapter_definition() 
         "tool.py",
         r#"import json, sys
 request = json.load(sys.stdin)
-assert request['protocol_version'] == 0
+assert request['protocol_version'] == 1
 assert request['execution_point'] == 'check'
 assert request['input']['files']
 assert len(request['reviews']) == 1

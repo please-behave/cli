@@ -183,8 +183,8 @@ fn find<'a>(entries: &'a Value, path: &str) -> &'a Value {
 fn schema_is_strict_and_requires_the_stable_sections() {
     let root = project("");
     let (_, context) = run_check(root.path());
-    // @verifies REQ-0332: newly produced contexts identify the experimental contract as version zero.
-    assert_eq!(context["schema_version"], 0);
+    // @verifies REQ-0332: newly produced contexts carry the version that the API declares.
+    assert_eq!(context["schema_version"], 1);
     for mutation in [
         |value: &mut Value| {
             value.as_object_mut().unwrap().remove("run_id");
@@ -203,15 +203,12 @@ fn schema_is_strict_and_requires_the_stable_sections() {
         mutation(&mut changed);
         assert!(!validator().is_valid(&changed), "{changed:#}");
     }
-    // @verifies REQ-0331: the published context contract accepts both transition versions.
-    for version in [0, 1] {
-        let mut compatible = context.clone();
-        compatible["schema_version"] = Value::from(version);
-        assert!(validator().is_valid(&compatible));
-    }
+    // @verifies REQ-0331: the published context contract accepts only its declared version.
+    assert!(validator().is_valid(&context));
     for version in [
         Value::Bool(true),
         Value::from(-1),
+        Value::from(0),
         Value::from(2),
         Value::from("0"),
         Value::Null,

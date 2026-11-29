@@ -416,10 +416,7 @@
       "properties": {
         "plan_schema_version": {
           "type": "integer",
-          "enum": [
-            0,
-            1
-          ]
+          "enum": [1]
         },
         "status": {
           "const": "blocked"
@@ -455,10 +452,7 @@
       "properties": {
         "plan_schema_version": {
           "type": "integer",
-          "enum": [
-            0,
-            1
-          ]
+          "enum": [1]
         },
         "plan_id": {
           "type": "string",

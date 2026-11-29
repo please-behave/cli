@@ -1197,7 +1197,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
     assert_eq!(
         document,
         json!({
-            "schema_version": 0,
+            "schema_version": 1,
             "repository": "fixture.example/owner/repo",
             "commit": report.snapshot.head,
             "execution_points": ["check"],
@@ -1216,8 +1216,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
         })
     );
 
-    // Model a retained transition report with outcomes that are cumbersome to trigger together.
-    report.schema_version = 1;
+    // Model a retained report with outcomes that are cumbersome to trigger together.
     for rule in &mut report.plan.scheduled {
         rule.rule_metadata = None;
     }

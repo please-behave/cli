@@ -1,13 +1,13 @@
 id: REQ-0331
-name: Version Zero Transition Compatibility
+name: Readers Accept Only the Declared Version
 area: configuration
 description: >-
-  Readers of existing versioned formats must accept versions 0 and 1 with
-  the same structural and semantic validation during the transition to
-  experimental version 0, and must reject unsupported versions and invalid
-  version types without retrying or falling back to another version.
+  Readers of versioned formats must accept only the compatibility version that
+  their API declares, with the same structural and semantic validation, and
+  must reject unsupported versions and invalid version types without retrying
+  or falling back to another version.
 rationale: >-
-  Consumers must be able to adopt version 0 without disrupting existing
-  version 1 producers or weakening verification.
+  Consumers can rely on one interpretation per version, and verification is
+  never weakened by guessing.
 decisions:
   - DEC-0026

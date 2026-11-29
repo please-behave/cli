@@ -169,8 +169,8 @@ fn requirements(
     Ok(())
 }
 
-/// Experimental requests use version 0; compatible version 1 responses remain readable.
-const PROTOCOL_VERSION: u32 = 0;
+/// Requests carry the compatibility version of the adapter protocol, and only responses of that version are read.
+const PROTOCOL_VERSION: u32 = 1;
 
 fn execute(request: &Request<'_>) -> Result<Response> {
     let config = request.adapter_profile()?;
@@ -274,9 +274,7 @@ fn interpret(
         "Adapter response exceeds stdout capture limit; {OUTPUT_HINT}"
     );
     let invalid = || {
-        anyhow::anyhow!(
-            "Invalid adapter response; expected protocol version 0 or 1 JSON; {OUTPUT_HINT}"
-        )
+        anyhow::anyhow!("Invalid adapter response; expected protocol version 1 JSON; {OUTPUT_HINT}")
     };
     let serde_json::Value::Object(mut document) =
         serde_json::from_slice(raw).map_err(|_| invalid())?
@@ -286,9 +284,9 @@ fn interpret(
     ensure!(
         matches!(
             document.remove("protocol_version").and_then(|v| v.as_u64()),
-            Some(0 | 1)
+            Some(1)
         ),
-        "Unsupported adapter protocol version; expected 0 or 1"
+        "Unsupported adapter protocol version; expected 1"
     );
     let usage = document.remove("usage");
     if let Some(findings) = document.get("findings").and_then(|v| v.as_array()) {

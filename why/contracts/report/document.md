@@ -30,9 +30,8 @@ which can be removed earlier or later. Reports are local, unsigned evidence, not
 attestations. Keep them out of version control and do not print credentials.
 The report directory must be local rather than a symlink to another directory.
 
-New reports carry this API's experimental version in `schema_version`. Readers
-accept both transition labels defined by the schema with identical structural
-and semantic validation; unsupported versions and non-integer JSON version
+New reports carry this API's compatibility version in `schema_version`. Readers
+accept only that version; unsupported versions and non-integer JSON version
 representations are rejected without retry or fallback. The embedded
 `plan_schema_version` is validated independently. Snapshot has no separate version.
 Compatibility follows [DEC-0026](../../decisions/DEC-0026.yaml), independently of

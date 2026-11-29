@@ -11,8 +11,8 @@ Schema defaults describe behavior; validation does not rewrite configuration.
 
 All governance configuration shares the compatibility version in [api.yaml](api.yaml),
 including project settings, Rules, Rule Sets, adapter profile declarations and imports.
-Separate TOML documents do not have separate API versions. Version 0 is experimental
-under [DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI releases.
+Separate TOML documents do not have separate API versions. Compatibility follows
+[DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI releases.
 The API version is contract metadata. The project document rejects `version`
 and `schema_version` as unknown fields. The optional [rule version](rule.md#rule-version)
 describes the rule itself. Configuration parsing uses a single interpretation
@@ -110,8 +110,7 @@ requires a new run before publication.
 Deployment delivery takes the subject repository from its required
 `--repository` argument. The authenticated sender identifies the target owner.
 
-These fields extend the experimental configuration API at version 0. They add
-no version declaration in TOML.
+These fields extend the configuration API. They add no version declaration in TOML.
 
 ## Deployment targets
 

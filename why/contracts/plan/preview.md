@@ -45,9 +45,8 @@ Error messages are explanatory strings, not stable error codes.
 
 ## Compatibility
 
-New output uses the experimental API version in `plan_schema_version`. Readers
-accept both transition labels permitted by the schema with identical structural
-and semantic validation. Unsupported versions and non-integer JSON version
+New output uses the API's compatibility version in `plan_schema_version`. Readers
+accept only that version. Unsupported versions and non-integer JSON version
 representations are rejected without retry or fallback. Unknown structural fields
 are rejected; arbitrary keys inside adapter profile `parameters` are data. Optional
 metadata can be absent in older documents: absent `disabled_rules` and

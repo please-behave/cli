@@ -7,9 +7,8 @@ referenced patch files. [Delivery](delivery.md) defines access and lifetime.
 
 ## Version and identity
 
-New documents carry the API version from [api.yaml](api.yaml) in `schema_version`.
-During the version-zero transition, the schema accepts both 0 and 1 with identical
-structural and semantic obligations. Unsupported versions and invalid version
+New documents carry the API version from [api.yaml](api.yaml) in `schema_version`,
+and the schema accepts only that version. Unsupported versions and invalid version
 types must be rejected without retry or fallback. Unknown document fields are
 not permitted by the schema. Compatibility follows
 [DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI releases.

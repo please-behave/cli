@@ -7,10 +7,9 @@ fields. It permits additional request fields so adapters can ignore extensions.
 
 ## Version and identity
 
-New requests carry the API's experimental version in `protocol_version`.
-During the version-zero transition adapters accept both supported labels in the
-schema and echo the received label in their response. Unsupported versions must
-be rejected; Please never retries with another label. Stable compatibility follows
+New requests carry the API's compatibility version in `protocol_version`.
+Adapters echo the received label in their response and reject unsupported
+versions; Please never retries with another label. Compatibility follows
 [DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI release numbers.
 
 `execution_point` is the consumer's selected point, including the target of an

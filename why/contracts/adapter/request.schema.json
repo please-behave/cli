@@ -15,10 +15,7 @@
   "properties": {
     "protocol_version": {
       "type": "integer",
-      "enum": [
-        0,
-        1
-      ]
+      "enum": [1]
     },
     "execution_point": {
       "type": "string",

@@ -115,7 +115,7 @@ impl Item {
         }
     }
 }
-pub const REPORT_SCHEMA_VERSION: u32 = 0;
+pub const REPORT_SCHEMA_VERSION: u32 = 1;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Report {
@@ -272,12 +272,12 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
     )?)?;
     report.number = number;
     ensure!(
-        matches!(report.schema_version, 0 | 1),
+        report.schema_version == REPORT_SCHEMA_VERSION,
         "unsupported report schema; rerun please run"
     );
     let plan = &report.plan;
     ensure!(
-        matches!(plan.plan_schema_version, 0 | 1)
+        plan.plan_schema_version == crate::planner::PLAN_SCHEMA_VERSION
             && !plan.at.is_empty()
             && matches!(plan.status.as_str(), "planned" | "blocked")
             && plan.executable() == plan.blocking_reasons.is_empty()

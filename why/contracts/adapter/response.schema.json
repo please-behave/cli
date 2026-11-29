@@ -63,10 +63,7 @@
     },
     "protocol_version": {
       "type": "integer",
-      "enum": [
-        0,
-        1
-      ]
+      "enum": [1]
     },
     "usage": {
       "description": "Optional telemetry of any JSON type. Unrecognized, invalid or absent counters are unavailable and never change the verdict."

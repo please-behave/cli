@@ -8,10 +8,9 @@ and the single requested review establish them.
 
 ## Version and explanation
 
-The adapter echoes the request's `protocol_version`. Please accepts the supported
-transition labels listed in the schema with identical validation, and rejects
-unsupported versions and non-integer JSON version representations. There is no
-fallback invocation. [api.yaml](api.yaml) records the emitted API version.
+The adapter echoes the request's `protocol_version`. Please accepts only the
+version that [api.yaml](api.yaml) records and rejects unsupported versions and
+non-integer JSON version representations. There is no fallback invocation.
 
 `reason` is a nonblank summary line, without control characters or Unicode line
 and paragraph separators. `explanation` is optional or null; when supplied as text
