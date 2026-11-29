@@ -23,3 +23,5 @@ tests:
   - .please/checks/**/test_*.py
   - .github/scripts/test_*.py
   - tools/**/test_*.py
+docs:
+  - README.md
