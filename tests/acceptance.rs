@@ -2462,7 +2462,7 @@ fn saved_report_does_not_need_its_run_context() {
 }
 
 #[test]
-// @verifies REQ-0256: the saved report identifies the input, repository and UTC run time.
+// @verifies REQ-0256: the saved report identifies the input, repository and UTC run time with a Z suffix.
 // @verifies REQ-0257: the saved report retains results, elapsed durations, findings and configuration-error flags.
 // @verifies REQ-0258: the saved plan retains required rule IDs and their blocking policy.
 fn saved_report_preserves_run_identity_results_and_required_plan() {
@@ -2478,6 +2478,7 @@ fn saved_report_preserves_run_identity_results_and_required_plan() {
     );
     let time = chrono::DateTime::parse_from_rfc3339(&saved.timestamp).unwrap();
     assert_eq!(time.offset().local_minus_utc(), 0);
+    assert!(saved.timestamp.ends_with('Z'));
     assert_eq!(
         saved.snapshot.fingerprint,
         git_snapshot::capture(d.path()).unwrap().fingerprint
@@ -2511,6 +2512,44 @@ fn saved_report_preserves_run_identity_results_and_required_plan() {
         Some(".please/README.md")
     );
     assert_eq!(review.findings[0].line, Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+// @verifies REQ-0256: status displays the saved run time in the local zone and keeps the stored timestamp intact.
+fn status_displays_saved_timestamp_in_local_time() {
+    let d = project();
+    let run = please::verify(d.path(), &Never).unwrap();
+    let report_path = path(d.path(), "reports/1.json");
+    for suffix in ["Z", "+00:00"] {
+        let timestamp = format!("2026-06-01T21:00:00.123456789{suffix}");
+        let mut document = serde_json::to_value(&run).unwrap();
+        document["timestamp"] = serde_json::json!(timestamp);
+        let json = serde_json::to_vec(&document).unwrap();
+        fs::write(&report_path, &json).unwrap();
+
+        for args in [&["status"][..], &["status", "--details"][..]] {
+            let output = support::command(env!("CARGO_BIN_EXE_please"))
+                .args(args)
+                .current_dir(d.path())
+                .env("NO_COLOR", "1")
+                .env("TZ", "Asia/Kolkata")
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                text.lines()
+                    .next()
+                    .unwrap()
+                    .ends_with("2026-06-02T02:30:00.123456789+05:30")
+            );
+        }
+
+        let saved = report::read(d.path()).unwrap();
+        assert_eq!(serde_json::to_value(saved).unwrap()["timestamp"], timestamp);
+        assert_eq!(fs::read(&report_path).unwrap(), json);
+    }
 }
 
 #[test]

@@ -825,11 +825,15 @@ pub fn render_plan(plan: &crate::planner::Plan, color: bool) -> String {
 }
 
 pub fn render(report: &Report, color: bool) -> String {
+    let timestamp = chrono::DateTime::parse_from_rfc3339(&report.timestamp).map_or_else(
+        |_| clean(&report.timestamp),
+        |time| time.with_timezone(&chrono::Local).to_rfc3339(),
+    );
     let mut text = format!(
         "{} · {} · {}\n",
         paint("Please Behave", Tone::Accent, color),
         clean(&report.project),
-        paint(&clean(&report.timestamp), Tone::Muted, color)
+        paint(&timestamp, Tone::Muted, color)
     );
     {
         let plan = &report.plan;

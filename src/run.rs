@@ -355,7 +355,7 @@ pub fn verify_project_with_fail_fast(
     }
     let mut report = Report {
         schema_version: report::REPORT_SCHEMA_VERSION,
-        timestamp: chrono::Utc::now().to_rfc3339(),
+        timestamp: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
         repository: project.root.to_string_lossy().into_owned(),
         project: project.config.project,
         overall: report::overall_of(&items, checks_only),
