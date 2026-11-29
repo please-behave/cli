@@ -206,7 +206,7 @@ paths other than `/`, queries and fragments are invalid. There is no default
 or fallback. Diagnostics never include credentials or any part of the URL
 beyond the origin.
 
-Delivery uses a single POST to `/v0/attestations` on the supplied origin with
+Delivery uses a single POST to `/v1/attestations` on the supplied origin with
 bearer authorization using the [configured method](../configuration/project.md#publish-settings).
 For GitHub OIDC, the CLI requests a token over HTTPS from
 `ACTIONS_ID_TOKEN_REQUEST_URL` with bearer authorization from

@@ -18,9 +18,9 @@ The authenticated sender owns the target. The CLI validates the shared
 `--repository`.
 
 It sends one bearer-authenticated POST with `target`, `repository` and exactly
-one of `version` or `commit` to `/v0/facts/deployments` under the
+one of `version` or `commit` to `/v1/facts/deployments` under the
 [public gateway contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/deployment-fact.md).
-Version 0 is experimental. The gateway path declares the wire version.
+The gateway path declares the wire version.
 
 | Gateway status | Receipt | Diagnostic | Exit status |
 | --- | --- | --- | --- |

@@ -13,9 +13,9 @@ exist.
 The command uses the [gateway origin, repository identity and authentication
 rules](../report/document.md#publishing-evidence) shared by `publish` and
 `register`. It sends one bearer-authenticated POST with `repository`, `version`
-and `commit` to `/v0/facts/releases` under the
+and `commit` to `/v1/facts/releases` under the
 [public gateway contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/release-fact.md).
-Version 0 is experimental. The gateway path declares the wire version.
+The gateway path declares the wire version.
 
 | Gateway status | Receipt outcome | Diagnostic | Exit status |
 | --- | --- | --- | --- |

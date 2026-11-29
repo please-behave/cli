@@ -94,7 +94,7 @@ fn exchange(listener: &TcpListener, root: &Path, status: u16) -> (Output, Value)
         root,
         status,
         &["publish"],
-        "/v0/attestations",
+        "/v1/attestations",
         |_| KEY.as_bytes().to_vec(),
     )
 }
@@ -230,7 +230,7 @@ fn records_release_facts_without_a_saved_report() {
             root.path(),
             status,
             &args,
-            "/v0/facts/releases",
+            "/v1/facts/releases",
             move |_| serde_json::to_vec(&json!({"outcome": receipt})).unwrap(),
         );
         assert_output(&output, code, message);
@@ -304,7 +304,7 @@ fn release_errors_use_publish_exit_codes() {
                 "--commit",
                 &commit,
             ],
-            "/v0/facts/releases",
+            "/v1/facts/releases",
             move |_| receipt.as_bytes().to_vec(),
         );
         assert_output(&output, 2, message);
@@ -376,7 +376,7 @@ fn records_deployment_facts_with_versions_and_full_commits() {
                 flag,
                 revision,
             ],
-            "/v0/facts/deployments",
+            "/v1/facts/deployments",
             move |_| receipt.as_bytes().to_vec(),
         );
         assert_output(&output, code, message);
@@ -516,7 +516,7 @@ fn deployment_errors_use_gateway_exit_codes() {
                 "--version",
                 "Build",
             ],
-            "/v0/facts/deployments",
+            "/v1/facts/deployments",
             move |_| reply,
         );
         assert_output(&output, 2, message);
@@ -638,7 +638,7 @@ fn registration_exchange(
         root,
         status,
         &["register"],
-        "/v0/rule-registrations",
+        "/v1/rule-registrations",
         move |_| serde_json::to_vec(&response).unwrap(),
     )
 }
@@ -729,14 +729,14 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
             {"outcome": "created", "digest": review},
         ]});
         let worker = thread::spawn(move || {
-            let rules = answer_delivery(&server, 200, "/v0/rule-registrations", |_| {
+            let rules = answer_delivery(&server, 200, "/v1/rule-registrations", |_| {
                 serde_json::to_vec(&rule_outcomes).unwrap()
             });
-            let sets = answer_delivery(&server, 200, "/v0/rule-set-registrations", |_| {
+            let sets = answer_delivery(&server, 200, "/v1/rule-set-registrations", |_| {
                 serde_json::to_vec(&json!({"outcomes": outcomes})).unwrap()
             });
             let targets = valid_set_receipt.then(|| {
-                answer_delivery(&server, 200, "/v0/target-registrations", |_| {
+                answer_delivery(&server, 200, "/v1/target-registrations", |_| {
                     br#"{"outcomes":[{"name":"Prod.eu_1-west","outcome":"created"}]}"#.to_vec()
                 })
             });
@@ -815,7 +815,7 @@ fn registers_targets_without_rules_and_rejects_invalid_receipts() {
             project,
             status,
             &["register"],
-            "/v0/target-registrations",
+            "/v1/target-registrations",
             move |_| serde_json::to_vec(&reply).unwrap(),
         )
     };

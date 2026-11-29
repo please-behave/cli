@@ -78,7 +78,7 @@ rejection or transport failure makes the command exit with status 2.
 
 The command validates every [target declaration](../configuration/project.md#deployment-targets)
 before making any registration request. It sends one batch in configuration
-order to [`POST /v0/target-registrations`](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/target-registration.md)
+order to [`POST /v1/target-registrations`](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/target-registration.md)
 after processing any rule and Rule Set receipts. It can send a target batch
 on its own. An empty list omits the batch. The batch contains only the target
 names and any descriptions. The gateway derives the owner from the authenticated

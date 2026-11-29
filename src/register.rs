@@ -62,7 +62,7 @@ pub(crate) fn send_with_authorization(
     mut show: impl FnMut(&str),
     authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let endpoint = gateway::endpoint(gateway_url, "/v0/rule-registrations")?;
+    let endpoint = gateway::endpoint(gateway_url, "/v1/rule-registrations")?;
     git_snapshot::require_root(root)?;
     let config = gateway::project_config(root)?;
     config.validate_targets().context(".please/config.toml")?;
@@ -136,7 +136,7 @@ pub(crate) fn send_with_authorization(
     }
     let mut sets_failed = false;
     if !sets.is_empty() {
-        let endpoint = gateway::endpoint(gateway_url, "/v0/rule-set-registrations")?;
+        let endpoint = gateway::endpoint(gateway_url, "/v1/rule-set-registrations")?;
         sets_failed = sets::send(
             endpoint,
             authorization.clone(),
@@ -147,7 +147,7 @@ pub(crate) fn send_with_authorization(
         .context("cannot register Rule Sets")?;
     }
     if let Some(body) = targets_body {
-        let endpoint = gateway::endpoint(gateway_url, "/v0/target-registrations")?;
+        let endpoint = gateway::endpoint(gateway_url, "/v1/target-registrations")?;
         targets::send(endpoint, authorization, &body, &config.targets, &mut show)
             .context("cannot register deployment targets")?;
     }

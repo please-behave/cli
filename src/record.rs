@@ -49,7 +49,7 @@ pub fn release(
     version: &str,
     commit: Option<&str>,
 ) -> Result<&'static str> {
-    let endpoint = gateway::endpoint(gateway_url, "/v0/facts/releases")?;
+    let endpoint = gateway::endpoint(gateway_url, "/v1/facts/releases")?;
     ensure!(
         (1..=256).contains(&version.chars().count()) && !version.contains('\0'),
         "release version must contain 1 to 256 characters and no NUL"
@@ -106,7 +106,7 @@ pub fn deployment(
     version: Option<&str>,
     commit: Option<&str>,
 ) -> Result<&'static str> {
-    let endpoint = gateway::endpoint(gateway_url, "/v0/facts/deployments")?;
+    let endpoint = gateway::endpoint(gateway_url, "/v1/facts/deployments")?;
     ensure!(
         config::valid_target_name(target),
         "--target must start with an ASCII letter or digit and contain 1 to 64 ASCII letters, digits, dots, underscores or hyphens"

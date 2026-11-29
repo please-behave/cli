@@ -136,7 +136,7 @@ pub(crate) fn send_with_authorization(
     gateway_url: &str,
     authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let endpoint = gateway::endpoint(gateway_url, "/v0/attestations")?;
+    let endpoint = gateway::endpoint(gateway_url, "/v1/attestations")?;
     git_snapshot::require_root(root)?;
     let number = report::saved(root)?
         .last()

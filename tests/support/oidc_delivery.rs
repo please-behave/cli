@@ -68,7 +68,7 @@ fn exchange(
             let mut body = vec![0; length];
             request.read_exact(&mut body).unwrap();
             let document: Value = serde_json::from_slice(&body).unwrap();
-            let response = if path == "/v0/rule-registrations" {
+            let response = if path == "/v1/rule-registrations" {
                 let rule = &document["rules"][0];
                 assert_eq!(rule["source"], SENDER);
                 let digest = rule_digest::digest(rule.clone()).unwrap();
@@ -160,10 +160,10 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             assert!(matches!(settings.auth, config::PublishAuth::GithubOidc));
             Ok(ureq::http::HeaderValue::from_str(&format!("Bearer {TOKEN}")).unwrap())
         };
-        let registration = exchange("/v0/rule-registrations", 200, |url| {
+        let registration = exchange("/v1/rule-registrations", 200, |url| {
             register::send_with_authorization(&root, url, |_| {}, authorize)
         });
-        let attestation = exchange("/v0/attestations", 201, |url| {
+        let attestation = exchange("/v1/attestations", 201, |url| {
             publish::send_with_authorization(&root, url, authorize)
         });
         let registered = &registration["rules"][0];
