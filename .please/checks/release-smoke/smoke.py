@@ -8,9 +8,14 @@ import sys
 import tempfile
 
 
+def target_directory():
+    result = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], capture_output=True, text=True)
+    return Path(json.loads(result.stdout)["target_directory"]) if result.returncode == 0 else Path("target")
+
+
 def main():
     target = os.environ.get("BUILD_TARGET")
-    default_binary = Path("target") / target / "release/please" if target else Path("target/release/please")
+    default_binary = target_directory() / (f"{target}/release/please" if target else "release/please")
     binary = (Path(sys.argv[1]) if len(sys.argv) > 1 else default_binary).resolve()
     release_tag = os.environ.get("RELEASE_TAG")
     with tempfile.TemporaryDirectory(prefix="please-smoke-") as temporary:
