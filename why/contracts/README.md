@@ -12,9 +12,7 @@ one compatibility version; separate documents do not imply separate versions.
 | [Verification Report](report/api.yaml) | [Document and lifecycle](report/document.md), [snapshot and freshness](report/snapshot.md) |
 | [Governance Configuration](configuration/api.yaml) | [Discovery and validation](configuration/discovery.md), [project configuration](configuration/project.md), [Rule definition](configuration/rule.md), [Rule parameters](configuration/parameters.md) |
 | [Fact Delivery](release-facts/api.yaml) | [Release fact command](release-facts/record.md), [deployment fact command](release-facts/deployment.md), [registration](release-facts/registration.md) |
-
-[Rule knowledge](rule-knowledge/README.md) defines the experimental companion
-documents for Rules and Rule Sets. The CLI reads rule knowledge to compute rule digests.
+| [Rule Knowledge](rule-knowledge/api.yaml) | [Rule and Rule Set knowledge](rule-knowledge/README.md) |
 
 ## Representation
 

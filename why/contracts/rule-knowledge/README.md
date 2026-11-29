@@ -65,9 +65,8 @@ Write each statement short and in plain product language. A statement that no
 reviewer could ever see violated does not belong here. Do not mention earlier
 forms of a Rule.
 
-## Status
+## Compatibility
 
-Experimental. Files may change incompatibly, and the schemas follow
-[DEC-0026](../../decisions/DEC-0026.yaml)'s version 0 spirit without carrying a
-version. The schemas define the expected document structure. Digest computation
-uses the ledger contract to validate canonical input.
+The schemas define the structure of both documents under API compatibility
+version 1 ([DEC-0026](../../decisions/DEC-0026.yaml)). Digest computation uses
+the ledger contract to validate canonical input.

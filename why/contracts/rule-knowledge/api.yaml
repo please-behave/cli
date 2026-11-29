@@ -1,0 +1,19 @@
+id: API-0007
+name: Rule Knowledge
+version: 1
+contracts:
+  - id: CON-0017
+    name: Rule Knowledge
+    document: README.md
+    schema: rule.schema.json
+    requirements:
+      - REQ-0352
+      - REQ-0353
+      - REQ-0356
+  - id: CON-0018
+    name: Rule Set Knowledge
+    document: README.md
+    schema: ruleset.schema.json
+    requirements:
+      - REQ-0360
+      - REQ-0362
