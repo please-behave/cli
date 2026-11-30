@@ -22,4 +22,4 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 libc = "0.2"
 
 [dev-dependencies]
-jsonschema = { version = "=0.63.0", default-features = false }
+jsonschema = { version = "=0.63.1", default-features = false }
