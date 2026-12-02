@@ -53,7 +53,11 @@ pub(crate) fn path_output(
     command: &mut Command,
     timeout: Duration,
 ) -> Result<crate::process::Output> {
-    crate::process::run_with_stdout_limit(command, timeout, MAX_TOTAL as usize)
+    crate::process::run_with_stdout_limit(
+        command,
+        timeout,
+        usize::try_from(MAX_TOTAL).unwrap_or(usize::MAX),
+    )
 }
 pub fn require_root(root: &Path) -> Result<()> {
     let canonical_root = root.canonicalize()?;
@@ -243,6 +247,7 @@ pub fn compare_current(
     Ok((compare(before, &now, limit), now.limitations))
 }
 
+#[must_use]
 pub fn compare(before: &Snapshot, after: &Snapshot, limit: usize) -> Changes {
     let paths: BTreeSet<_> = before.files.keys().chain(after.files.keys()).collect();
     let changed: Vec<_> = paths

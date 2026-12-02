@@ -2,16 +2,17 @@
 mod support;
 use please::config;
 use serde_json::Value;
+use std::fmt::Write as _;
 use std::fs;
 use tempfile::TempDir;
 
-fn field_paths(value: &Value, parent: Vec<String>, paths: &mut Vec<Vec<String>>) {
+fn field_paths(value: &Value, parent: &[String], paths: &mut Vec<Vec<String>>) {
     for (key, child) in value.as_object().unwrap() {
-        let mut path = parent.clone();
+        let mut path = parent.to_vec();
         path.push(key.clone());
         paths.push(path.clone());
         if child.is_object() {
-            field_paths(child, path, paths);
+            field_paths(child, &path, paths);
         }
     }
 }
@@ -30,7 +31,7 @@ fn project_contract(schema: &Value, config: &config::Config) {
         .validate(&sample)
         .unwrap();
     let mut paths = Vec::new();
-    field_paths(&sample, vec![], &mut paths);
+    field_paths(&sample, &[], &mut paths);
     // Each object has exactly the documented keys, including optional defaulted fields.
     for path in std::iter::once(vec![]).chain(paths.iter().cloned()) {
         let pointer = if path.is_empty() {
@@ -105,7 +106,6 @@ fn project() -> TempDir {
     );
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     root
 }
 #[test]
@@ -369,7 +369,7 @@ fn rule_version_contract_matches_local_loading() {
         let mut text =
             "id = 'versioned-check'\ndescription = 'Check'\nenabled = false\n".to_owned();
         if let Some(literal) = literal {
-            text.push_str(&format!("version = {literal}\n"));
+            _ = writeln!(text, "version = {literal}");
         }
         text.push_str("[check]\ncommand = 'true'\n");
         let parsed: toml::Value = toml::from_str(&text).unwrap();

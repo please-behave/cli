@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::{fs, path::Path, process::Command};
 
 pub fn write(root: &Path, path: &str, text: &str) {
@@ -86,20 +85,13 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
-/// Trust a repository for imports in an isolated, process-wide user trust store.
-///
-/// The store location is the same for every test of a binary, so the process-wide variable
-/// cannot make tests disagree; subprocesses inherit it.
+/// Trust a repository for imports in the isolated user trust store that `.cargo/config.toml` selects.
 pub fn trust(repository: &Path) {
     trust_location(repository.to_str().unwrap());
 }
 
 /// Like [`trust`] for a Git location that is not a local path.
 pub fn trust_location(location: &str) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| unsafe {
-        std::env::set_var("XDG_CONFIG_HOME", tempfile::tempdir().unwrap().keep());
-    });
     please::external::trust::add(location).unwrap();
 }
 
@@ -139,13 +131,6 @@ pub fn stage_all(root: &Path) {
         .status()
         .unwrap();
     assert!(status.success());
-}
-
-/// Make in-process runs at check compare against HEAD. The value is the same for every
-/// test of a binary, so the process-wide variable cannot make tests disagree.
-pub fn use_head_as_change_base() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| unsafe { std::env::set_var("PLEASE_CHANGE_BASE", "HEAD") });
 }
 
 /// Validate real plan output against the authoritative API schema.
@@ -227,4 +212,34 @@ pub fn assert_rule_contract(text: &str) {
         .map(|error| error.to_string())
         .collect();
     assert!(errors.is_empty(), "{errors:#?}\n{text}");
+}
+
+/// A pseudo-terminal pair as files: the master side and the slave side, optionally sized.
+#[cfg(unix)]
+pub fn open_pty(size: Option<(u16, u16)>) -> (fs::File, fs::File) {
+    use rustix::{
+        pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt},
+        termios::{Winsize, tcsetwinsize},
+    };
+    use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let name = ptsname(&master, Vec::new()).unwrap();
+    let slave = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(i32::try_from(rustix::fs::OFlags::NOCTTY.bits()).unwrap())
+        .open(std::ffi::OsStr::from_bytes(name.to_bytes()))
+        .unwrap();
+    if let Some((rows, columns)) = size {
+        let size = Winsize {
+            ws_row: rows,
+            ws_col: columns,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        tcsetwinsize(&slave, size).unwrap();
+    }
+    (fs::File::from(master), slave)
 }

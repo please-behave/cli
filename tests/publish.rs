@@ -1,7 +1,11 @@
 mod support;
 
-use please::report::{self, Status};
+use please::{
+    report::{self, Status},
+    rule_digest::{self, RuleSource},
+};
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -11,6 +15,7 @@ use std::{
     thread,
     time::Duration,
 };
+use tempfile::TempDir;
 
 const KEY_NAME: &str = "PLEASE_ATTESTATION_TEST_KEY";
 const KEY: &str = "offline-test-bearer";
@@ -243,7 +248,7 @@ fn records_release_facts_without_a_saved_report() {
             })
         );
     }
-    assert!(report::saved(root.path()).unwrap().is_empty());
+    assert_eq!(report::saved(root.path()).unwrap(), [] as [u64; 0]);
 }
 
 #[test]
@@ -387,7 +392,7 @@ fn records_deployment_facts_with_versions_and_full_commits() {
         expected[flag.trim_start_matches("--")] = json!(revision);
         assert_eq!(document, expected);
     }
-    assert!(report::saved(root.path()).unwrap().is_empty());
+    assert_eq!(report::saved(root.path()).unwrap(), [] as [u64; 0]);
 }
 
 #[test]
@@ -840,7 +845,7 @@ fn registers_targets_without_rules_and_rejects_invalid_receipts() {
             2,
             "registration gateway returned an invalid receipt",
         );
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
     }
     let (output, _) = exchange(400, json!(KEY));
     assert_output(
@@ -1264,17 +1269,11 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
     }
 }
 
-#[cfg(unix)]
-#[test]
-// @verifies REQ-0354, REQ-0346, REQ-0363: publish saved rule metadata and versioned local and imported set bindings.
-fn publishes_versioned_import_metadata_with_the_original_run_ids() {
-    use please::rule_digest::{self, RuleSource};
+const SELECTOR: &str = "https://Rules.example.invalid:8443/Owner/Rules.git";
+const DIRECTORY: &str = "sets/core/checks/source-directory";
 
-    const SELECTOR: &str = "https://Rules.example.invalid:8443/Owner/Rules.git";
-    const DIRECTORY: &str = "sets/core/checks/source-directory";
-    let root = fixture(None);
+fn imported_remote() -> (TempDir, String) {
     let remote = tempfile::tempdir().unwrap();
-    let cache = tempfile::tempdir().unwrap();
     git(remote.path(), &["init", "--quiet", "--initial-branch=main"]);
     support::write(
         remote.path(),
@@ -1301,6 +1300,64 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     )
     .unwrap()
     .unwrap();
+    (remote, digest)
+}
+
+fn expected_results(items: &[report::Item], published: &Value) -> Vec<Value> {
+    let mut expected_results = Vec::new();
+    for item in items {
+        let metadata = serde_json::to_value(item.rule_metadata.as_ref().unwrap()).unwrap();
+        let mut result = json!({"id": item.id, "kind": "check", "status": "PASS"});
+        match item.id.as_str() {
+            "unversioned" | "no-knowledge" => {
+                let identity = json!({
+                    "source": "project.example.invalid/Owner/Project",
+                    "path": format!(".please/checks/{}", item.id),
+                    "id": item.id,
+                });
+                let mut expected = identity.clone();
+                if item.id == "no-knowledge" {
+                    expected["version"] = json!("1.0");
+                }
+                assert_eq!(metadata, expected);
+                result["rule"] = identity;
+            }
+            id => {
+                assert!(
+                    id.starts_with("git:") && id.ends_with(":sets/core:1:imported"),
+                    "{id}"
+                );
+                if metadata["source"].is_null() {
+                    assert_eq!(
+                        metadata,
+                        json!({"path": DIRECTORY, "id": "imported", "version": "2.17"})
+                    );
+                } else {
+                    assert_eq!(metadata, *published);
+                    result["rule"] = published.clone();
+                }
+            }
+        }
+        expected_results.push(result);
+    }
+    assert_eq!(expected_results.len(), 4);
+    assert_eq!(
+        expected_results
+            .iter()
+            .filter(|result| result["rule"] == *published)
+            .count(),
+        1
+    );
+    expected_results
+}
+
+#[cfg(unix)]
+#[test]
+// @verifies REQ-0354, REQ-0346, REQ-0363: publish saved rule metadata and versioned local and imported set bindings.
+fn publishes_versioned_import_metadata_with_the_original_run_ids() {
+    let root = fixture(None);
+    let cache = tempfile::tempdir().unwrap();
+    let (remote, digest) = imported_remote();
 
     let project = root.path();
     git(
@@ -1336,9 +1393,10 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
         .replace("\ncustom = []\n", "\ncustom = ['verify']\n");
     for selector in [SELECTOR, &file_selector] {
         support::trust_location(selector);
-        config.push_str(&format!(
-            "\n[[imports]]\ngit = {selector:?}\npath = 'sets/core'\nref = 'main'\nexecution_points = {{ validate = 'verify' }}\n"
-        ));
+        _ = writeln!(
+            config,
+            "\n[[imports]]\ngit = {selector:?}\npath = 'sets/core'\nref = 'main'\nexecution_points = {{ validate = 'verify' }}"
+        );
     }
     fs::write(config_path, config).unwrap();
     support::commit_all(project);
@@ -1373,50 +1431,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
         "version": "2.17",
         "digest": digest,
     });
-    let mut expected_results = Vec::new();
-    for item in &saved.results {
-        let metadata = serde_json::to_value(item.rule_metadata.as_ref().unwrap()).unwrap();
-        let mut result = json!({"id": item.id, "kind": "check", "status": "PASS"});
-        match item.id.as_str() {
-            "unversioned" | "no-knowledge" => {
-                let identity = json!({
-                    "source": "project.example.invalid/Owner/Project",
-                    "path": format!(".please/checks/{}", item.id),
-                    "id": item.id,
-                });
-                let mut expected = identity.clone();
-                if item.id == "no-knowledge" {
-                    expected["version"] = json!("1.0");
-                }
-                assert_eq!(metadata, expected);
-                result["rule"] = identity;
-            }
-            id => {
-                assert!(
-                    id.starts_with("git:") && id.ends_with(":sets/core:1:imported"),
-                    "{id}"
-                );
-                if metadata["source"].is_null() {
-                    assert_eq!(
-                        metadata,
-                        json!({"path": DIRECTORY, "id": "imported", "version": "2.17"})
-                    );
-                } else {
-                    assert_eq!(metadata, published);
-                    result["rule"] = published.clone();
-                }
-            }
-        }
-        expected_results.push(result);
-    }
-    assert_eq!(expected_results.len(), 4);
-    assert_eq!(
-        expected_results
-            .iter()
-            .filter(|result| result["rule"] == published)
-            .count(),
-        1
-    );
+    let mut expected_results = expected_results(&saved.results, &published);
     saved.results.push(report::Item::simple(
         "please-tree-stability",
         "integrity",

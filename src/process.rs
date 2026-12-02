@@ -11,6 +11,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use rustix::{
+    io::Errno,
+    process::{Pid, Signal, kill_process_group, test_kill_process_group},
+};
+
 pub use crate::limits::MAX_CAPTURE_BYTES as OUTPUT_LIMIT;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,13 +54,11 @@ impl Cancellation {
 #[cfg(unix)]
 fn request_termination(child: &std::process::Child) -> Result<()> {
     // Children have private groups; include descendants even after the leader exits.
-    if unsafe { libc::kill(-(child.id() as i32), libc::SIGTERM) } == -1 {
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ESRCH) {
-            return Err(error).context("cannot terminate check process group gracefully");
-        }
+    match kill_process_group(Pid::from_child(child), Signal::TERM) {
+        Err(error) if error != Errno::SRCH => Err(std::io::Error::from(error))
+            .context("cannot terminate check process group gracefully"),
+        _ => Ok(()),
     }
-    Ok(())
 }
 #[cfg(not(unix))]
 fn request_termination(_: &std::process::Child) -> Result<()> {
@@ -62,7 +66,7 @@ fn request_termination(_: &std::process::Child) -> Result<()> {
 }
 #[cfg(unix)]
 fn group_running(child: &std::process::Child) -> bool {
-    unsafe { libc::kill(-(child.id() as i32), 0) == 0 }
+    test_kill_process_group(Pid::from_child(child)).is_ok()
 }
 #[cfg(not(unix))]
 fn group_running(_: &std::process::Child) -> bool {
@@ -93,9 +97,7 @@ fn drain(mut stream: impl Read, mut observer: Option<Observer>, limit: usize) ->
 #[cfg(unix)]
 fn terminate_tree(child: &mut std::process::Child) {
     // Each child starts its own process group. Never signal Please Behave's group.
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
+    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
     let _ = child.kill();
 }
 #[cfg(windows)]
@@ -217,18 +219,20 @@ fn run_observed(
     let mut child = command
         .spawn()
         .context("cannot start command; check executable and PATH")?;
-    let input_result = input.map(|input| {
-        let mut stdin = child.stdin.take().expect("piped stdin");
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let result = stdin.write_all(&input);
-            drop(stdin);
-            let _ = sender.send(result);
-        });
-        receiver
-    });
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
+    let input_result = input
+        .map(|input| -> Result<_> {
+            let mut stdin = child.stdin.take().context("stdin is not piped")?;
+            let (sender, receiver) = mpsc::channel();
+            thread::spawn(move || {
+                let result = stdin.write_all(&input);
+                drop(stdin);
+                let _ = sender.send(result);
+            });
+            Ok(receiver)
+        })
+        .transpose()?;
+    let out = child.stdout.take().context("stdout is not piped")?;
+    let err = child.stderr.take().context("stderr is not piped")?;
     let (sender, receiver) = mpsc::channel();
     for (is_out, stream) in [
         (true, Box::new(out) as Box<dyn Read + Send>),
@@ -277,8 +281,8 @@ fn run_observed(
                 cancelling_since = Some(Instant::now());
             }
         }
-        if let Some(since) = cancelling_since {
-            if since.elapsed() >= cancellation.expect("cancellation requested").grace {
+        if let Some((since, cancellation)) = cancelling_since.zip(cancellation) {
+            if since.elapsed() >= cancellation.grace {
                 terminate_tree(&mut child);
                 break match completed {
                     Some(status) => status,
@@ -317,11 +321,11 @@ fn run_observed(
     }
     Ok(Output {
         status,
-        stdout: stdout.unwrap(),
-        stderr: stderr.unwrap(),
+        stdout: stdout.context("stdout capture missing")?,
+        stderr: stderr.context("stderr capture missing")?,
         timed_out,
         cancelled: cancelling_since.is_some(),
-        duration_ms: start.elapsed().as_millis() as u64,
+        duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
     })
 }
 

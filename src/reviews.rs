@@ -102,7 +102,7 @@ fn parse_with_message(
             }
         }
         let mut item = Item::simple(&verdict.id, "review", verdict.status, verdict.reason);
-        item.blocking = active.iter().find(|r| r.id == verdict.id).unwrap().blocking;
+        item.blocking = active.iter().any(|r| r.id == verdict.id && r.blocking);
         item.explanation = verdict.explanation;
         item.findings = verdict.findings;
         ensure!(
@@ -284,7 +284,7 @@ pub(crate) fn execute_prepared_observed(
             )],
         };
         for item in &mut results {
-            item.duration_ms = start.elapsed().as_millis() as u64;
+            item.duration_ms = crate::report::milliseconds(start.elapsed());
             item.blocking = review.blocking;
             item.adapter = called.then(|| review.adapter.clone()).flatten();
             item.configuration_error = invalid_adapter.is_some();
@@ -297,7 +297,12 @@ pub(crate) fn execute_prepared_observed(
         }
         items.extend(results);
     }
-    items.sort_by_key(|item| active.iter().position(|r| r.id == item.id).unwrap());
+    items.sort_by_key(|item| {
+        active
+            .iter()
+            .position(|r| r.id == item.id)
+            .unwrap_or(usize::MAX)
+    });
     (items, combined_usage(&usages))
 }
 

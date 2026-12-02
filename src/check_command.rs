@@ -174,7 +174,7 @@ impl Command {
                     };
                     crate::config::source_path(root, std::path::Path::new(suffix))
                         .and_then(|path| Ok(path.canonicalize()?))
-                        .map(|path| path.into_os_string())
+                        .map(std::path::PathBuf::into_os_string)
                         .with_context(|| format!("check.command: cannot resolve {argument:?} under {}; referenced paths must exist and contain no symlinks", root.display()))
                 }
             }
@@ -352,7 +352,6 @@ mod tests {
             #[derive(Deserialize)]
             struct Definition {
                 #[serde(deserialize_with = "deserialize")]
-                #[allow(dead_code)]
                 command: Command,
             }
             assert!(toml::from_str::<Definition>(text).is_err(), "{text}");

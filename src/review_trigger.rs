@@ -48,6 +48,7 @@ fn component(pattern: &str, path: &str) -> bool {
     row[text.len()]
 }
 
+#[must_use]
 pub fn matches_path(trigger: &ReviewTrigger, path: &str) -> bool {
     trigger.changed_files.iter().any(|pattern| {
         let parts: Vec<_> = path.split('/').collect();
@@ -71,6 +72,7 @@ pub fn matches_path(trigger: &ReviewTrigger, path: &str) -> bool {
     })
 }
 
+#[must_use]
 pub fn matches(trigger: &ReviewTrigger, paths: &std::collections::BTreeSet<String>) -> bool {
     paths.iter().any(|path| matches_path(trigger, path))
 }

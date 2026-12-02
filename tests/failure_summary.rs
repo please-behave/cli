@@ -33,12 +33,12 @@ fn base() -> report::Report {
     )
     .unwrap()
 }
-fn capture(text: &str) -> Option<Capture> {
-    Some(Capture {
+fn capture(text: &str) -> Capture {
+    Capture {
         text: text.into(),
         total_bytes: text.len() as u64,
         truncated: false,
-    })
+    }
 }
 fn item(id: &str, kind: &str, status: Status, reason: &str) -> Item {
     Item::simple(id, kind, status, reason.into())
@@ -56,8 +56,8 @@ fn summary(text: &str) -> &str {
 #[test]
 fn a_failing_check_shows_the_last_error_lines_and_the_pointer() {
     let mut check = item("lint", "check", Status::Fail, "Exited with status 1");
-    check.stderr = capture("one\ntwo\n\nthree\nfour\n\n");
-    check.stdout = capture("ignored");
+    check.stderr = Some(capture("one\ntwo\n\nthree\nfour\n\n"));
+    check.stdout = Some(capture("ignored"));
     let text = outcome(vec![check]);
     assert!(text.starts_with("FAIL"));
     assert!(
@@ -72,7 +72,7 @@ fn a_failing_check_shows_the_last_error_lines_and_the_pointer() {
 #[test]
 fn standard_output_and_then_the_reason_are_the_fallbacks() {
     let mut check = item("lint", "check", Status::Fail, "Exited with status 1");
-    check.stdout = capture("from stdout\n");
+    check.stdout = Some(capture("from stdout\n"));
     assert!(summary(&outcome(vec![check])).contains("\n  from stdout\n"));
     let check = item("lint", "check", Status::Error, "Timed out after 10 s");
     assert!(summary(&outcome(vec![check])).contains("\n  Timed out after 10 s\n"));
@@ -104,7 +104,7 @@ fn a_review_fail_shows_its_reason_and_findings_not_its_output() {
             line: None,
         },
     ];
-    review.stderr = capture("noise");
+    review.stderr = Some(capture("noise"));
     let text = outcome(vec![review]);
     assert!(
         summary(&text).contains(
@@ -118,7 +118,7 @@ fn a_review_fail_shows_its_reason_and_findings_not_its_output() {
 #[test]
 fn a_review_error_without_structure_is_treated_like_a_check() {
     let mut review = item("consistency", "review", Status::Error, "Adapter failed");
-    review.stderr = capture("adapter crashed\n");
+    review.stderr = Some(capture("adapter crashed\n"));
     let text = outcome(vec![review]);
     assert!(
         summary(&text).contains("ERROR\n  adapter crashed\nComplete"),
@@ -130,9 +130,9 @@ fn a_review_error_without_structure_is_treated_like_a_check() {
 // @verifies REQ-0261: a blocking ERROR outranks a blocking FAIL.
 fn several_failures_are_counted_but_only_the_first_is_detailed() {
     let mut first = item("a", "check", Status::Fail, "x");
-    first.stderr = capture("first cause");
+    first.stderr = Some(capture("first cause"));
     let mut second = item("b", "check", Status::Error, "x");
-    second.stderr = capture("second cause");
+    second.stderr = Some(capture("second cause"));
     let mut advisory = item("c", "review", Status::Fail, "x");
     advisory.blocking = false;
     let text = outcome(vec![first, second, advisory]);
@@ -146,9 +146,9 @@ fn several_failures_are_counted_but_only_the_first_is_detailed() {
 fn untrusted_output_is_sanitized_neutralized_and_bounded() {
     let mut check = item("lint", "check", Status::Fail, "x");
     let long = "x".repeat(300);
-    check.stderr = capture(&format!(
+    check.stderr = Some(capture(&format!(
         "\x1b[31mred\x1b[0m\n::error::injected\n  ::set-output name=a::b\n{long}\n"
-    ));
+    )));
     let text = outcome(vec![check]);
     assert!(!text.contains('\x1b'));
     assert!(

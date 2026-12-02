@@ -17,6 +17,7 @@ use std::{
 };
 
 /// The repository from which the rule files were loaded.
+#[derive(Clone, Copy)]
 pub enum RuleSource<'a> {
     Local,
     Imported { git: &'a str },

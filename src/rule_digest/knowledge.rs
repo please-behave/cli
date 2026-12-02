@@ -13,7 +13,7 @@ const MAX_DEPTH: usize = 64;
 pub(crate) fn parse(text: &str) -> Result<Map<String, Value>> {
     let mut reader = Reader {
         parser: Parser::new(text.chars()),
-        remaining: 2 * MAX_METADATA_BYTES as usize,
+        remaining: usize::try_from(2 * MAX_METADATA_BYTES).unwrap_or(usize::MAX),
         anchors: BTreeMap::new(),
     };
     ensure!(

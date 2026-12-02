@@ -94,8 +94,10 @@ fn child_env(command: &Command, name: &std::ffi::OsStr) -> Option<std::ffi::OsSt
     command
         .get_envs()
         .find(|(key, _)| *key == name)
-        .map(|(_, value)| value.map(ToOwned::to_owned))
-        .unwrap_or_else(|| std::env::var_os(name))
+        .map_or_else(
+            || std::env::var_os(name),
+            |(_, value)| value.map(ToOwned::to_owned),
+        )
 }
 
 fn executable_available(command: &Command, root: &Path, executable: &str) -> bool {
@@ -210,7 +212,7 @@ fn execute(request: &Request<'_>) -> Result<Response> {
         "protocol_version":PROTOCOL_VERSION, "execution_point":request.execution_point,
         "input":review_input,
         "context_file":request.project.context, "rule_parameters":request.parameters, "reviews":reviews,
-        "prompt":prompt(request)?, "response_schema":schema()
+        "prompt":prompt(request)?, "response_schema":schema()?
     }))?;
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let captured = Arc::clone(&bytes);
@@ -223,7 +225,9 @@ fn execute(request: &Request<'_>) -> Result<Response> {
         },
         input,
         move |chunk| {
-            let mut bytes = captured.lock().unwrap();
+            let mut bytes = captured
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let remaining = crate::process::OUTPUT_LIMIT - bytes.len();
             bytes.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
         },
@@ -232,7 +236,11 @@ fn execute(request: &Request<'_>) -> Result<Response> {
     .map_err(|_| {
         anyhow::anyhow!("Adapter process failed; check executable, PATH and stdin support")
     })?;
-    let raw = std::mem::take(&mut *bytes.lock().unwrap());
+    let raw = std::mem::take(
+        &mut *bytes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
     let (verdict, usage) = match interpret(&output, &raw, &request.reviews[0].id) {
         Ok((json, usage)) => (Ok(json), usage),
         Err(error) => (Err(error), None),

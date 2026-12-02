@@ -1,4 +1,8 @@
-use crate::limits::*;
+use crate::limits::{
+    CONFIG_DIRECTORY, DEFAULT_FAIL_FAST_TERMINATION_GRACE_SECONDS, DEFAULT_MAX_PARALLEL,
+    MAX_CONTEXT_ENTRIES, MAX_CONTEXT_HEADINGS, MAX_DISPLAY_FILES, MAX_ID_BYTES,
+    MAX_TIMEOUT_SECONDS, MAX_TOTAL_INSTRUCTION_BYTES,
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -97,7 +101,8 @@ pub struct Execution {
 impl Default for Execution {
     fn default() -> Self {
         Self {
-            max_parallel: std::num::NonZeroUsize::new(DEFAULT_MAX_PARALLEL).unwrap(),
+            max_parallel: std::num::NonZeroUsize::new(DEFAULT_MAX_PARALLEL)
+                .unwrap_or(std::num::NonZeroUsize::MIN),
             fail_fast_terminate_running_instances: false,
             fail_fast_termination_grace_seconds: DEFAULT_FAIL_FAST_TERMINATION_GRACE_SECONDS,
         }
@@ -254,11 +259,17 @@ pub struct Check {
     pub run_at: Vec<String>,
     pub parameters: crate::parameters::Binding,
 }
+/// What a review receives besides its instructions.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ReviewInclusion {
+    pub include_content: bool,
+    pub include_change_set: bool,
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct Review {
     pub adapter_parameters: BTreeMap<String, serde_json::Value>,
-    pub include_content: bool,
-    pub include_change_set: bool,
+    #[serde(flatten)]
+    pub inclusion: ReviewInclusion,
     pub trigger: Option<ReviewTrigger>,
     pub adapter: Option<String>,
     pub id: String,
@@ -389,6 +400,7 @@ pub enum RuleReference {
     },
 }
 impl RuleReference {
+    #[must_use]
     pub fn id(&self) -> &str {
         match self {
             Self::Id(id) | Self::Configured { id, .. } => id,
@@ -524,8 +536,8 @@ pub fn refresh(root: &Path) -> Result<(Project, bool)> {
     Ok((project, changed))
 }
 
-pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Result<Project> {
-    let assignments: Vec<_> = loaded
+fn assignments(loaded: &crate::discovery::Loaded) -> Vec<crate::rules::Assignment> {
+    loaded
         .checks
         .iter()
         .map(|(source, rule)| crate::rules::Assignment {
@@ -545,8 +557,10 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
                     source: source.clone(),
                 }),
         )
-        .collect();
-    let config = loaded.config;
+        .collect()
+}
+
+fn validate_settings(config: &Config) -> Result<()> {
     config.validate_targets().context(".please/config.toml")?;
     if let Some(publish) = &config.publish {
         publish.validate().context(".please/config.toml")?;
@@ -581,6 +595,98 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
         (1..=MAX_DISPLAY_FILES).contains(&config.max_display_files),
         ".please/config.toml: max_display_files must be 1..={MAX_DISPLAY_FILES}"
     );
+    Ok(())
+}
+
+fn validated_adapters(
+    loaded: Vec<(PathBuf, String, AdapterProfile)>,
+) -> Result<BTreeMap<String, AdapterProfile>> {
+    let mut adapters = BTreeMap::new();
+    for (path, id, config) in loaded {
+        let mut ids = BTreeSet::new();
+        identity(&id, "adapter profile", &mut ids)
+            .and_then(|()| validate_adapter(&config))
+            .with_context(|| format!("invalid adapter profile {id:?} ({})", path.display()))?;
+        ensure!(
+            adapters.insert(id.clone(), config).is_none(),
+            "duplicate adapter profile identifier {id:?}"
+        );
+    }
+    Ok(adapters)
+}
+
+fn validate_check(check: &Check, ids: &mut BTreeSet<String>) -> Result<()> {
+    identity(&check.id, &check.description, ids)?;
+    timeout(check.timeout_seconds)?;
+    for dependency in &check.depends_on {
+        ensure!(
+            !dependency.is_empty()
+                && dependency.trim() == dependency
+                && !dependency.chars().any(char::is_control),
+            "depends_on: expected nonempty exact check identities without control characters or surrounding whitespace"
+        );
+    }
+    if let Some(resource) = &check.resource {
+        ensure!(
+            !resource.is_empty()
+                && resource.trim() == resource
+                && !resource.chars().any(char::is_control),
+            "resource must be nonempty without control characters or surrounding whitespace"
+        );
+    }
+    Ok(())
+}
+
+fn validate_review(
+    root: &Path,
+    review: &mut Review,
+    ids: &mut BTreeSet<String>,
+    instruction_bytes: &mut usize,
+) -> Result<()> {
+    identity(&review.id, &review.description, ids)?;
+    if let Some(trigger) = &review.trigger {
+        crate::review_trigger::validate(trigger)?;
+    }
+    ensure!(
+        review.context.len() <= MAX_CONTEXT_ENTRIES,
+        "review permits at most {MAX_CONTEXT_ENTRIES} context entries"
+    );
+    for source in &mut review.context {
+        let full = inside(root, Path::new(&source.path))?;
+        ensure!(
+            full.is_file(),
+            "context must be a regular file: {}",
+            source.path
+        );
+        source.path = full
+            .strip_prefix(root)?
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        ensure!(
+            source.headings.len() <= MAX_CONTEXT_HEADINGS,
+            "at most {MAX_CONTEXT_HEADINGS} headings per context entry"
+        );
+        for heading in &source.headings {
+            nonempty(heading, "context heading")?;
+        }
+    }
+    if review.execution_error.is_none() {
+        nonempty(&review.text, "instructions")?;
+    }
+    *instruction_bytes += review.text.len();
+    ensure!(
+        *instruction_bytes <= MAX_TOTAL_INSTRUCTION_BYTES,
+        "total review instructions exceed {MAX_TOTAL_INSTRUCTION_BYTES} bytes"
+    );
+    Ok(())
+}
+
+pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Result<Project> {
+    let assignments = assignments(&loaded);
+    let config = loaded.config;
+    validate_settings(&config)?;
     let adapter = match root.join(self::path("adapter.toml")).symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
@@ -592,84 +698,19 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
     if let Some(adapter) = &adapter {
         validate_adapter(adapter).context("adapter.toml")?;
     }
-    let mut adapters = BTreeMap::new();
-    for (path, id, config) in loaded.adapters {
-        let mut ids = BTreeSet::new();
-        identity(&id, "adapter profile", &mut ids)
-            .and_then(|()| validate_adapter(&config))
-            .with_context(|| format!("invalid adapter profile {id:?} ({})", path.display()))?;
-        ensure!(
-            adapters.insert(id.clone(), config).is_none(),
-            "duplicate adapter profile identifier {id:?}"
-        );
-    }
+    let adapters = validated_adapters(loaded.adapters)?;
     let mut ids = BTreeSet::new();
     let mut checks = Vec::new();
     for (path, check) in loaded.checks {
-        (|| -> Result<()> {
-            identity(&check.id, &check.description, &mut ids)?;
-            timeout(check.timeout_seconds)?;
-            for dependency in &check.depends_on {
-                ensure!(!dependency.is_empty() && dependency.trim() == dependency && !dependency.chars().any(char::is_control), "depends_on: expected nonempty exact check identities without control characters or surrounding whitespace");
-            }
-            if let Some(resource) = &check.resource {
-                ensure!(
-                    !resource.is_empty()
-                        && resource.trim() == resource
-                        && !resource.chars().any(char::is_control),
-                    "resource must be nonempty without control characters or surrounding whitespace"
-                );
-            }
-            Ok(())
-        })()
-        .with_context(|| format!("invalid check '{}' ({})", check.id, path.display()))?;
+        validate_check(&check, &mut ids)
+            .with_context(|| format!("invalid check '{}' ({})", check.id, path.display()))?;
         checks.push(check);
     }
     let mut reviews = Vec::new();
     let mut instruction_bytes = 0;
     for (path, mut review) in loaded.reviews {
-        (|| -> Result<()> {
-            identity(&review.id, &review.description, &mut ids)?;
-            if let Some(trigger) = &review.trigger {
-                crate::review_trigger::validate(trigger)?;
-            }
-            ensure!(
-                review.context.len() <= MAX_CONTEXT_ENTRIES,
-                "review permits at most {MAX_CONTEXT_ENTRIES} context entries"
-            );
-            for source in &mut review.context {
-                let full = inside(&root, Path::new(&source.path))?;
-                ensure!(
-                    full.is_file(),
-                    "context must be a regular file: {}",
-                    source.path
-                );
-                source.path = full
-                    .strip_prefix(&root)?
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                ensure!(
-                    source.headings.len() <= MAX_CONTEXT_HEADINGS,
-                    "at most {MAX_CONTEXT_HEADINGS} headings per context entry"
-                );
-                for heading in &source.headings {
-                    nonempty(heading, "context heading")?;
-                }
-            }
-            if review.execution_error.is_none() {
-                nonempty(&review.text, "instructions")?;
-            }
-            instruction_bytes += review.text.len();
-            ensure!(
-                instruction_bytes <= MAX_TOTAL_INSTRUCTION_BYTES,
-                "total review instructions exceed {} bytes",
-                MAX_TOTAL_INSTRUCTION_BYTES
-            );
-            Ok(())
-        })()
-        .with_context(|| format!("invalid review '{}' ({})", review.id, path.display()))?;
+        validate_review(&root, &mut review, &mut ids, &mut instruction_bytes)
+            .with_context(|| format!("invalid review '{}' ({})", review.id, path.display()))?;
         reviews.push(review);
     }
     checks.sort_by(|a, b| a.id.cmp(&b.id));
@@ -748,6 +789,7 @@ impl Project {
         Ok(())
     }
 
+    #[must_use]
     pub fn review_adapter(&self, review: &Review) -> Option<&AdapterProfile> {
         match &review.adapter {
             Some(id) => self.adapters.get(id),

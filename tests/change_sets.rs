@@ -80,11 +80,11 @@ fn a_direct_pre_push_run_takes_the_commits_not_on_any_remote() {
     // @verifies REQ-0172: direct pre-push selects unpushed commits and excludes working changes.
     let root = fixture();
     // An unborn branch has nothing to push.
-    assert!(
+    assert_eq!(
         change_set::collect(root.path(), "pre-push", None)
             .unwrap()
-            .files
-            .is_empty()
+            .files,
+        [] as [please::change_set::Change; 0]
     );
     write(root.path(), "pushed", "one\n");
     support::commit_all(root.path());
@@ -108,11 +108,11 @@ fn a_direct_pre_push_run_takes_the_commits_not_on_any_remote() {
         root.path(),
         &["update-ref", "refs/remotes/origin/main", &head],
     );
-    assert!(
+    assert_eq!(
         change_set::collect(root.path(), "pre-push", None)
             .unwrap()
-            .files
-            .is_empty()
+            .files,
+        [] as [please::change_set::Change; 0]
     );
 }
 

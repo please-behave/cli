@@ -4,6 +4,7 @@ use please::{
     config, external, planner,
     report::{self, Status},
 };
+use std::fmt::Write as _;
 use std::{fs, path::Path, sync::Mutex};
 use support::write;
 
@@ -35,7 +36,6 @@ fn project() -> tempfile::TempDir {
     git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::configure_adapter(root.path());
     fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
     fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
@@ -222,8 +222,9 @@ fn imports(root: &Path, remote: &Path, selections: &[&str]) {
     let mut text = "project = 'My_App'\n".to_owned();
     support::trust(remote);
     for path in selections {
-        text += &format!(
-            "[[imports]]\ngit = {:?}\npath = {path:?}\nref = 'main'\n",
+        _ = writeln!(
+            text,
+            "[[imports]]\ngit = {:?}\npath = {path:?}\nref = 'main'",
             remote.to_str().unwrap()
         );
     }
@@ -362,15 +363,14 @@ fn identical_adapters_of_different_revisions_coexist() {
     commit(remote.path());
     support::trust(remote.path());
     let configure = |first: &str, second: &str| {
-        let text: String = [("first", first), ("second", second)]
-            .iter()
-            .map(|(path, reference)| {
-                format!(
-                    "[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}\n",
-                    remote.path().to_str().unwrap()
-                )
-            })
-            .collect();
+        let mut text = String::new();
+        for (path, reference) in [("first", first), ("second", second)] {
+            _ = writeln!(
+                text,
+                "[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}",
+                remote.path().to_str().unwrap()
+            );
+        }
         write(
             root.path(),
             ".please/config.toml",
@@ -432,12 +432,12 @@ fn imported_cli_commands_follow_existing_explicit_import_trust() {
     write(
         root.path(),
         "tool",
-        r#"#!/usr/bin/env python3
+        r"#!/usr/bin/env python3
 import json, os, sys
 request = json.load(sys.stdin)
 assert request['reviews'][0]['parameters']['label'] == 'central-model'
 print(json.dumps({'protocol_version':1,'reason':'Evidence inspected','findings':[{'message':'Evidence','path':'evidence','line':1}]}))
-"#,
+",
     );
     fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
     let p = external::load(root.path(), false, Some(cache.path())).unwrap();

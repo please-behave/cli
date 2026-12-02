@@ -4,6 +4,8 @@ use please::{
     config, external, planner,
     report::{self, Status},
 };
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -49,7 +51,6 @@ fn project() -> TempDir {
     write(d.path(), "README.md", "# My_App\n");
     support::configure_adapter(d.path());
     support::commit_all(d.path());
-    support::use_head_as_change_base();
     d
 }
 fn check(root: &Path, id: &str, attributes: &str, implementation: &str, script: &str) {
@@ -570,8 +571,9 @@ impl External {
         let mut text = "project = 'My_App'\n[execution_points]\ncustom = []\n".to_string();
         support::trust(&self.remote);
         for (path, reference) in selections {
-            text += &format!(
-                "[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}\n",
+            _ = writeln!(
+                text,
+                "[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}",
                 self.remote.to_str().unwrap()
             );
         }
@@ -779,7 +781,7 @@ fn prepared_input_is_shared_without_rereading_resources() {
     assert_eq!(p.reviews[0].text, "Inspect documented expectations.\n");
     let rendered = please::adapter::prompt(&Request {
         execution_point: "pre-push",
-        parameters: &Default::default(),
+        parameters: &BTreeMap::default(),
         project: &p,
         reviews: &[&p.reviews[0]],
         snapshot: &prepared.snapshot,

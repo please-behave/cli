@@ -1,4 +1,4 @@
-//! Invocation-only fail-fast retains complete results and explicit NOT_RUN entries.
+//! Invocation-only fail-fast retains complete results and explicit `NOT_RUN` entries.
 #![cfg(unix)]
 mod support;
 use please::{
@@ -7,6 +7,7 @@ use please::{
     config,
     report::{self, Status},
 };
+use std::fmt::Write as _;
 use std::{fs, path::Path, sync::Mutex};
 use tempfile::TempDir;
 
@@ -22,7 +23,6 @@ fn project() -> TempDir {
     );
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::configure_adapter(root.path());
     support::write(root.path(), "evidence", "Test evidence\n");
     root
@@ -140,7 +140,7 @@ fn cli_defaults_to_complete_execution_and_fail_fast_reports_unstarted_rules() {
             assert!(
                 !progress
                     .lines()
-                    .any(|line| line.contains("RUNNING") && line.contains("b"))
+                    .any(|line| line.contains("RUNNING") && line.contains('b'))
             );
             assert!(progress.contains("NOT_RUN"));
             assert!(String::from_utf8_lossy(&output.stdout).contains("not executed"));
@@ -262,7 +262,7 @@ fn review_configuration_errors_stop_calls_even_for_advisory_rules() {
         assert!(report.results[0].configuration_error);
         assert_eq!(report.results[1].status, Status::NotRun);
         assert!(adapter.calls.lock().unwrap().is_empty());
-        assert!(started.is_empty());
+        assert_eq!(started, [] as [std::string::String; 0]);
     }
 }
 
@@ -395,7 +395,7 @@ fn termination_fixture(
         root.path(),
         ".please/checks/b/process.py",
         &format!(
-            r#"
+            r"
 import os, signal, sys
 from pathlib import Path
 stubborn = {stubborn}
@@ -425,7 +425,7 @@ Path('.git/parent-pid').write_text(str(os.getpid()))
 Path('.git/parent-ready').touch()
 while True:
     signal.pause()
-"#,
+",
             stubborn = if stubborn_child { "True" } else { "False" },
             stubborn_parent = if stubborn_parent { "True" } else { "False" }
         ),
@@ -562,9 +562,7 @@ fn running_checks_finish_by_default_and_without_invocation_fail_fast() {
         let root = project();
         let mut text = "project = 'Example'\n[execution]\nmax_parallel = 2\n".to_string();
         if let Some(setting) = setting {
-            text.push_str(&format!(
-                "fail_fast_terminate_running_instances = {setting}\n"
-            ));
+            _ = writeln!(text, "fail_fast_terminate_running_instances = {setting}");
         }
         support::write(root.path(), ".please/config.toml", &text);
         support::check(

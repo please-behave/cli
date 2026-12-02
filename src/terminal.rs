@@ -2,7 +2,7 @@ use crate::{
     git_snapshot::Changes,
     report::{Report, Status},
 };
-use std::io::IsTerminal;
+use std::{fmt::Write as _, io::IsTerminal};
 
 #[derive(Clone, Copy)]
 pub enum Tone {
@@ -13,6 +13,7 @@ pub enum Tone {
     Muted,
     Heading,
 }
+#[must_use]
 pub fn paint(text: &str, tone: Tone, color: bool) -> String {
     if !color {
         return text.to_owned();
@@ -27,9 +28,11 @@ pub fn paint(text: &str, tone: Tone, color: bool) -> String {
     };
     format!("\x1b[{code}m{text}\x1b[0m")
 }
+#[must_use]
 pub fn error_color(no_color: bool) -> bool {
     !no_color && std::env::var_os("NO_COLOR").is_none() && std::io::stderr().is_terminal()
 }
+#[must_use]
 pub fn render_help(text: &str, color: bool) -> String {
     if !color {
         return text.to_owned();
@@ -59,10 +62,12 @@ pub fn render_help(text: &str, color: bool) -> String {
     }
     output
 }
+#[must_use]
 pub fn use_color(no_color: bool) -> bool {
     !no_color && std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
 }
 // Repository and adapter strings cannot inject terminal escapes or forge table rows.
+#[must_use]
 pub fn clean(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -91,6 +96,7 @@ fn short_summary(reason: &str) -> String {
         .collect()
 }
 /// Select redraw independently of color. Redirected logs never need cursor controls.
+#[must_use]
 pub fn progress_redraw(
     mode: crate::cli::ProgressMode,
     terminal: bool,
@@ -103,12 +109,11 @@ pub fn progress_redraw(
     }
 }
 
+#[must_use]
 pub fn terminal_dimensions() -> (usize, usize) {
     #[cfg(unix)]
     {
-        let mut size: libc::winsize = unsafe { std::mem::zeroed() };
-        // ioctl writes the winsize structure for stderr's terminal, when present.
-        if unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut size) } == 0
+        if let Ok(size) = rustix::termios::tcgetwinsize(std::io::stderr())
             && size.ws_col > 0
         {
             return (usize::from(size.ws_col), usize::from(size.ws_row).max(1));
@@ -125,7 +130,8 @@ pub fn terminal_dimensions() -> (usize, usize) {
 }
 
 fn duration(milliseconds: u64) -> String {
-    format!("{:.1} s", milliseconds as f64 / 1000.0)
+    let tenths = milliseconds.saturating_add(50) / 100;
+    format!("{}.{} s", tenths / 10, tenths % 10)
 }
 
 // Conservatively reserve two columns for non-ASCII characters, including wide
@@ -294,8 +300,9 @@ fn progress_event(
     }
 }
 
-/// Render one event using its supplied position. Use ProgressRenderer for an
+/// Render one event using its supplied position. Use `ProgressRenderer` for an
 /// execution stream with start-order numbering and completion counts.
+#[must_use]
 pub fn render_progress(event: &crate::Progress<'_>, color: bool) -> String {
     let number = match event {
         crate::Progress::RuleStarted { number, .. } => Some(*number),
@@ -329,13 +336,14 @@ pub struct ProgressRenderer {
     last_draw: Option<std::time::Instant>,
 }
 impl ProgressRenderer {
+    #[must_use]
     pub fn new(redraw: bool, color: bool, width: usize, height: usize) -> Self {
         Self {
             redraw: redraw && width >= 40 && height >= 4,
             color,
             width,
-            rows: Default::default(),
-            start_numbers: Default::default(),
+            rows: std::collections::BTreeMap::default(),
+            start_numbers: std::collections::BTreeMap::default(),
             visible: 0,
             height,
             total: 0,
@@ -429,10 +437,11 @@ impl ProgressRenderer {
         if !self.redraw {
             let mut text = progress_event(event, self.color, None, display_number);
             if finished {
-                text.push_str(&format!(
-                    "Progress: {completed}/{} completed · {running_count} running\n",
+                _ = writeln!(
+                    text,
+                    "Progress: {completed}/{} completed · {running_count} running",
                     self.total
-                ));
+                );
             }
             return text;
         }
@@ -446,6 +455,35 @@ impl ProgressRenderer {
             return String::new();
         }
         self.last_draw = Some(now);
+        let selected = self.visible_rows();
+        let hidden = self.rows.len().saturating_sub(selected.len());
+        let failures = self.rows.values().filter(|r| r.failed).count();
+        let summary = format!(
+            "Progress: {completed}/{} completed · {running_count} running · {failures} failed{}",
+            self.total,
+            if hidden > 0 {
+                format!(" · {hidden} hidden; please status --details")
+            } else {
+                String::new()
+            }
+        );
+        let mut lines = vec![fit(&summary, self.width.saturating_sub(1))];
+        for (_, row) in selected {
+            let mut text = row.text.lines().next().unwrap_or_default().to_owned();
+            if let Some(started) = row.started {
+                _ = write!(
+                    text,
+                    " · {}",
+                    duration(crate::report::milliseconds(
+                        now.saturating_duration_since(started)
+                    ))
+                );
+            }
+            lines.push(text);
+        }
+        self.draw_frame(&lines)
+    }
+    fn visible_rows(&self) -> Vec<(&usize, &ProgressRow)> {
         let capacity = self.height.saturating_sub(3);
         let mut selected: Vec<_> = self.rows.iter().collect();
         // Prefer running and queued rows, then failures and recent completions.
@@ -475,28 +513,10 @@ impl ProgressRenderer {
                 **number,
             )
         });
-        let hidden = self.rows.len().saturating_sub(selected.len());
-        let failures = self.rows.values().filter(|r| r.failed).count();
-        let summary = format!(
-            "Progress: {completed}/{} completed · {running_count} running · {failures} failed{}",
-            self.total,
-            if hidden > 0 {
-                format!(" · {hidden} hidden; please status --details")
-            } else {
-                String::new()
-            }
-        );
-        let mut lines = vec![fit(&summary, self.width.saturating_sub(1))];
-        for (_, row) in selected {
-            let mut text = row.text.lines().next().unwrap_or_default().to_owned();
-            if let Some(started) = row.started {
-                text.push_str(&format!(
-                    " · {}",
-                    duration(now.saturating_duration_since(started).as_millis() as u64)
-                ));
-            }
-            lines.push(text);
-        }
+        selected
+    }
+
+    fn draw_frame(&mut self, lines: &[String]) -> String {
         let mut text = if self.visible > 0 {
             format!("\x1b[{}A", self.visible)
         } else {
@@ -518,6 +538,7 @@ impl ProgressRenderer {
 
 /// Execution already printed its results. Only new integrity failures and the
 /// final aggregate belong here; saved status has its own result listing.
+#[must_use]
 pub fn render_outcome(report: &Report, elapsed_ms: u64, color: bool) -> String {
     let mut text = String::new();
     for item in report
@@ -525,20 +546,22 @@ pub fn render_outcome(report: &Report, elapsed_ms: u64, color: bool) -> String {
         .iter()
         .filter(|item| item.kind == "integrity")
     {
-        text.push_str(&format!(
-            "{} · {}\n",
+        _ = writeln!(
+            text,
+            "{} · {}",
             status(item.status, color),
             clean(&item.reason)
-        ));
+        );
     }
     let count = report.plan.scheduled.len();
     if count == 0 {
-        text.push_str(&format!(
-            "{} · No rules executed · {} · report {}\n",
+        _ = writeln!(
+            text,
+            "{} · No rules executed · {} · report {}",
             status(report.overall, color),
             duration(elapsed_ms),
             report.number
-        ));
+        );
     } else {
         let failed = report
             .results
@@ -562,23 +585,24 @@ pub fn render_outcome(report: &Report, elapsed_ms: u64, color: bool) -> String {
             .count();
         let mut summary = format!("{count} rules");
         if failed > 0 {
-            summary.push_str(&format!(" · {failed} failed"));
+            _ = write!(summary, " · {failed} failed");
         }
         if errors > 0 {
-            summary.push_str(&format!(" · {errors} errors"));
+            _ = write!(summary, " · {errors} errors");
         }
         if cancelled > 0 {
-            summary.push_str(&format!(" · {cancelled} cancelled"));
+            _ = write!(summary, " · {cancelled} cancelled");
         }
         if skipped > 0 {
-            summary.push_str(&format!(" · {skipped} not executed"));
+            _ = write!(summary, " · {skipped} not executed");
         }
-        text.push_str(&format!(
-            "{} · {summary} · {} · report {}\n",
+        _ = writeln!(
+            text,
+            "{} · {summary} · {} · report {}",
             status(report.overall, color),
             duration(elapsed_ms),
             report.number
-        ));
+        );
     }
     text.push_str(&failure_summary(report, color));
     text
@@ -613,7 +637,7 @@ fn failure_summary(report: &Report, color: bool) -> String {
         status(first.status, color)
     );
     for line in failure_details(first) {
-        text.push_str(&format!("  {line}\n"));
+        _ = writeln!(text, "  {line}");
     }
     text.push_str("Complete output: please status --details\n");
     text
@@ -679,8 +703,8 @@ fn bound_detail(line: &str) -> String {
         .collect()
 }
 
-pub fn render_plan(plan: &crate::planner::Plan, color: bool) -> String {
-    let mut text = format!(
+fn plan_header(plan: &crate::planner::Plan, color: bool) -> String {
+    format!(
         "{} · {}\nExecution Point: {} ({}) · {} · Input: {}\nPlan-ID: {}\nHEAD: {}\nSnapshot: {} · {}\n",
         paint("Please Behave execution plan", Tone::Heading, color),
         paint(
@@ -704,126 +728,149 @@ pub fn render_plan(plan: &crate::planner::Plan, color: bool) -> String {
         } else {
             "UNKNOWN"
         }
-    );
-    if let Some(base) = &plan.change_base {
-        text.push_str(&format!("Change base: {}\n", clean(base)));
-    }
-    if plan.checks_only {
-        text.push_str("Mode: Checks only · no adapter calls\n");
-    }
-    let names = plan.display_names();
-    for (index, rule) in plan.scheduled.iter().enumerate() {
-        text.push_str(&format!(
-            "[{}] {} {} · {}\n    Selection: {}\n",
-            index + 1,
-            rule.kind,
-            clean(&names[&rule.id]),
-            clean(&rule.description),
-            clean(&rule.selected_by.join(", "))
-        ));
-        if !rule.depends_on.is_empty() {
-            text.push_str(&format!(
-                "    Depends on: {}\n",
-                clean(&rule.depends_on.join(", "))
-            ));
-        }
-    }
-    if plan.scheduled.is_empty() {
-        text.push_str("No active rules selected; no rule PASS established.\n");
-    }
-    for omitted in &plan.omitted {
-        text.push_str(&format!(
-            "Omitted: {} {} · {}\n",
-            omitted.rule.kind,
-            clean(&omitted.rule.id),
-            omitted.reason
-        ));
-    }
-    if !plan.required_ids.is_empty() {
-        text.push_str(&format!(
-            "Required rules: {}\n",
-            clean(&plan.required_ids.join(", "))
-        ));
-    }
-    if let Some(message) = &plan.input.commit_message {
-        text.push_str("Commit message (saved invocation input):\n");
-        for line in message.lines() {
-            text.push_str(&format!("  {}\n", clean(line)));
-        }
-    }
-    if let Some(config) = &plan.adapter {
-        text.push_str(&format!(
-            "Default adapter: {} · Timeout: {} s\n",
-            clean(&config.command),
-            config.timeout_seconds
-        ));
-    }
-    text.push_str(&format!(
-        "Adapter availability not checked · Planned model calls: {}\nContext: {} / {} bytes\n",
-        plan.planned_model_calls, plan.context.selected_bytes, plan.context.byte_limit
-    ));
-    for rule in &plan.scheduled {
-        if let Some(origin) = &rule.adapter_origin {
-            text.push_str(&format!(
-                "Adapter profile source: {} · {} @ {}\n",
-                clean(rule.adapter.as_deref().unwrap_or_default()),
-                clean(&origin.path),
-                clean(&origin.commit)
-            ));
-        }
-        if let (Some(id), Some(config)) = (&rule.adapter, &rule.adapter_profile) {
-            text.push_str(&format!(
-                "Review {} · Adapter profile: {} · Adapter: {} · Timeout: {} s\n",
-                clean(&names[&rule.id]),
-                clean(id),
-                clean(&config.command),
-                config.timeout_seconds
-            ));
-        }
-    }
+    )
+}
+
+fn write_context_details(text: &mut String, plan: &crate::planner::Plan) {
     for scope in &plan.context.scopes {
-        text.push_str(&format!(
-            "Scope of {}: {} files · Content: {} bytes · Change set: {} bytes\n",
+        _ = writeln!(
+            text,
+            "Scope of {}: {} files · Content: {} bytes · Change set: {} bytes",
             clean(&scope.review),
             scope.files.len(),
             scope.content_bytes,
             scope.change_set_bytes
-        ));
+        );
     }
-    text.push_str(&format!(
-        "Review criteria: {} / {} bytes\n",
+    _ = writeln!(
+        text,
+        "Review criteria: {} / {} bytes",
         plan.context.instruction_bytes, plan.context.instruction_byte_limit
-    ));
+    );
     for selection in &plan.context.selections {
-        text.push_str(&format!(
-            "Requirements: {} · {}\n",
+        _ = writeln!(
+            text,
+            "Requirements: {} · {}",
             clean(&selection.path),
             if selection.headings.is_empty() {
                 "entire file".into()
             } else {
                 clean(&selection.headings.join(", "))
             }
-        ));
+        );
     }
     for section in &plan.context.sections {
-        text.push_str(&format!(
-            "Context section: {}:{}–{} · {} bytes\n",
+        _ = writeln!(
+            text,
+            "Context section: {}:{}–{} · {} bytes",
             clean(&section.path),
             section.start_line,
             section.end_line,
             section.bytes
-        ));
+        );
     }
+}
+
+#[must_use]
+pub fn render_plan(plan: &crate::planner::Plan, color: bool) -> String {
+    let mut text = plan_header(plan, color);
+    if let Some(base) = &plan.change_base {
+        _ = writeln!(text, "Change base: {}", clean(base));
+    }
+    if plan.checks_only {
+        text.push_str("Mode: Checks only · no adapter calls\n");
+    }
+    let names = plan.display_names();
+    for (index, rule) in plan.scheduled.iter().enumerate() {
+        _ = writeln!(
+            text,
+            "[{}] {} {} · {}\n    Selection: {}",
+            index + 1,
+            rule.kind,
+            clean(&names[&rule.id]),
+            clean(&rule.description),
+            clean(&rule.selected_by.join(", "))
+        );
+        if !rule.depends_on.is_empty() {
+            _ = writeln!(
+                text,
+                "    Depends on: {}",
+                clean(&rule.depends_on.join(", "))
+            );
+        }
+    }
+    if plan.scheduled.is_empty() {
+        text.push_str("No active rules selected; no rule PASS established.\n");
+    }
+    for omitted in &plan.omitted {
+        _ = writeln!(
+            text,
+            "Omitted: {} {} · {}",
+            omitted.rule.kind,
+            clean(&omitted.rule.id),
+            omitted.reason
+        );
+    }
+    if !plan.required_ids.is_empty() {
+        _ = writeln!(
+            text,
+            "Required rules: {}",
+            clean(&plan.required_ids.join(", "))
+        );
+    }
+    if let Some(message) = &plan.input.commit_message {
+        text.push_str("Commit message (saved invocation input):\n");
+        for line in message.lines() {
+            _ = writeln!(text, "  {}", clean(line));
+        }
+    }
+    if let Some(config) = &plan.adapter {
+        _ = writeln!(
+            text,
+            "Default adapter: {} · Timeout: {} s",
+            clean(&config.command),
+            config.timeout_seconds
+        );
+    }
+    _ = writeln!(
+        text,
+        "Adapter availability not checked · Planned model calls: {}\nContext: {} / {} bytes",
+        plan.planned_model_calls, plan.context.selected_bytes, plan.context.byte_limit
+    );
+    for rule in &plan.scheduled {
+        if let Some(origin) = &rule.adapter_origin {
+            _ = writeln!(
+                text,
+                "Adapter profile source: {} · {} @ {}",
+                clean(rule.adapter.as_deref().unwrap_or_default()),
+                clean(&origin.path),
+                clean(&origin.commit)
+            );
+        }
+        if let (Some(id), Some(config)) = (&rule.adapter, &rule.adapter_profile) {
+            _ = writeln!(
+                text,
+                "Review {} · Adapter profile: {} · Adapter: {} · Timeout: {} s",
+                clean(&names[&rule.id]),
+                clean(id),
+                clean(&config.command),
+                config.timeout_seconds
+            );
+        }
+    }
+    write_context_details(&mut text, plan);
     for reason in plan.blocking_reasons.iter().chain(&plan.input.limitations) {
-        text.push_str(&format!(
-            "Blocked: {}\n",
+        _ = writeln!(
+            text,
+            "Blocked: {}",
             paint(&clean(reason), Tone::Warning, color)
-        ));
+        );
     }
     text.push_str("Preview: no rules executed, no tokens consumed, no report overwritten.\n");
     text
 }
 
+#[must_use]
 pub fn render(report: &Report, color: bool) -> String {
     let timestamp = chrono::DateTime::parse_from_rfc3339(&report.timestamp).map_or_else(
         |_| clean(&report.timestamp),
@@ -837,22 +884,23 @@ pub fn render(report: &Report, color: bool) -> String {
     );
     {
         let plan = &report.plan;
-        text.push_str(&format!(
-            "Execution Point: {} · Input: {} · {}\n",
+        _ = writeln!(
+            text,
+            "Execution Point: {} · Input: {} · Execution point",
             clean(&plan.at),
-            clean(&plan.input.kind),
-            "Execution point"
-        ));
+            clean(&plan.input.kind)
+        );
         if plan.scheduled.is_empty() {
             text.push_str("No active rules selected; no rule PASS established.\n");
         }
     }
     for omission in &report.plan.omitted {
-        text.push_str(&format!(
-            "Omitted: {} · {}\n",
+        _ = writeln!(
+            text,
+            "Omitted: {} · {}",
             clean(omission.rule.display_name()),
             clean(&omission.reason)
-        ));
+        );
     }
     if report.checks_only {
         text.push_str(&paint(
@@ -867,17 +915,19 @@ pub fn render(report: &Report, color: bool) -> String {
     if let Some(message) = &report.plan.input.commit_message {
         text.push_str("Commit message (saved invocation input):\n");
         for line in message.lines() {
-            text.push_str(&format!("  {}\n", clean(line)));
+            _ = writeln!(text, "  {}", clean(line));
         }
     }
-    text.push_str(&format!(
-        "\n{:<9} {:<24} {:<9} {:<9} SUMMARY\n",
+    _ = writeln!(
+        text,
+        "\n{:<9} {:<24} {:<9} {:<9} SUMMARY",
         "TYPE", "NAME", "STATUS", "TIME"
-    ));
+    );
     let names = report.plan.display_names();
     for item in &report.results {
-        text.push_str(&format!(
-            "{:<9} {:<24} {}{} {:<9} {}\n",
+        _ = writeln!(
+            text,
+            "{:<9} {:<24} {}{} {:<9} {}",
             clean(&item.kind),
             clean(names.get(&item.id).unwrap_or(&item.id)),
             status(item.status, color),
@@ -894,22 +944,24 @@ pub fn render(report: &Report, color: bool) -> String {
             } else {
                 short_summary(&item_reason(item))
             }
-        ));
+        );
     }
-    text.push_str(&format!(
-        "\nOverall: {}\nReport: .please/reports/{}.json\nDetails: please status --report {} --details\n",
+    _ = writeln!(
+        text,
+        "\nOverall: {}\nReport: .please/reports/{}.json\nDetails: please status --report {} --details",
         status(report.overall, color),
         report.number,
         report.number
-    ));
+    );
     if let Some(usage) = report.adapter_usage {
-        text.push_str(&format!(
-            "Adapter tokens: {} total · {} input ({} cached) · {} output\n",
+        _ = writeln!(
+            text,
+            "Adapter tokens: {} total · {} input ({} cached) · {} output",
             count(usage.total()),
             count(usage.input_tokens),
             count(usage.cached_input_tokens),
             count(usage.output_tokens)
-        ));
+        );
     } else if report
         .results
         .iter()
@@ -930,117 +982,125 @@ pub fn render_details(report: &Report, color: bool) -> String {
     let mut text = render(report, color);
     {
         let plan = &report.plan;
-        text.push_str(&format!("Plan-ID: {}\n", clean(&plan.plan_id)));
+        _ = writeln!(text, "Plan-ID: {}", clean(&plan.plan_id));
         if !plan.required_ids.is_empty() {
-            text.push_str(&format!(
-                "Required rules: {}\n",
+            _ = writeln!(
+                text,
+                "Required rules: {}",
                 clean(&plan.required_ids.join(", "))
-            ));
+            );
         }
         for omitted in &plan.omitted {
-            text.push_str(&format!(
-                "Omitted: {} · {}\n",
+            _ = writeln!(
+                text,
+                "Omitted: {} · {}",
                 clean(&omitted.rule.id),
                 clean(&omitted.reason)
-            ));
+            );
         }
     }
     for rule in &report.plan.scheduled {
         if let Some(origin) = &rule.adapter_origin {
-            text.push_str(&format!(
-                "Adapter profile source: {} · {} @ {}\n",
+            _ = writeln!(
+                text,
+                "Adapter profile source: {} · {} @ {}",
                 clean(rule.adapter.as_deref().unwrap_or_default()),
                 clean(&origin.path),
                 clean(&origin.commit)
-            ));
+            );
         }
         if let Some(external) = rule
             .origin
             .as_ref()
             .and_then(|origin| origin.external.as_ref())
         {
-            text.push_str(&format!(
-                "Source: {} · {} @ {}\n",
+            _ = writeln!(
+                text,
+                "Source: {} · {} @ {}",
                 clean(&rule.id),
                 clean(&external.path),
                 clean(&external.commit)
-            ));
+            );
         }
     }
     if let Some(usage) = report.adapter_usage {
-        text.push_str(&format!(
-            "Reasoning tokens (included in output): {} · Cache write tokens (included in input): {}\n",
+        _ = writeln!(
+            text,
+            "Reasoning tokens (included in output): {} · Cache write tokens (included in input): {}",
             count(usage.reasoning_output_tokens),
             count(usage.cache_write_input_tokens)
-        ));
+        );
         text.push_str("Usage reported by adapters for the entire review call; not a billing or quota statement.\n");
     }
-    text.push_str(&format!(
-        "\n{}\nRepository: {}\nHEAD: {}\nSnapshot: {}\n{}\n",
+    _ = writeln!(
+        text,
+        "\n{}\nRepository: {}\nHEAD: {}\nSnapshot: {}\n{}",
         paint("Details", Tone::Heading, color),
         clean(&report.repository),
         clean(report.snapshot.head.as_deref().unwrap_or("unborn")),
         clean(&report.snapshot.fingerprint),
         clean(&report.git_summary)
-    ));
+    );
     for item in &report.results {
-        text.push_str(&format!(
-            "\n{} · {}\n{}\n",
+        _ = writeln!(
+            text,
+            "\n{} · {}\n{}",
             paint(&clean(&item.id), Tone::Accent, color),
             status(item.status, color),
             clean(&item_reason(item))
-        ));
+        );
         if let Some(adapter) = &item.adapter {
-            text.push_str(&format!("Adapter: {}\n", clean(adapter)));
+            _ = writeln!(text, "Adapter: {}", clean(adapter));
         }
         if let Some(explanation) = &item.explanation {
             // Keep the line breaks of the explanation; terminal control characters stay neutralized.
             let lines = explanation.lines().map(clean).collect::<Vec<_>>();
-            text.push_str(&format!("{}\n", lines.join("\n")));
+            _ = writeln!(text, "{}", lines.join("\n"));
         }
         for finding in &item.findings {
             let reference = match (&finding.path, finding.line) {
                 (Some(path), line) => format!(
                     " [{}:{}]",
                     clean(path),
-                    line.map(|line| line.to_string())
-                        .unwrap_or_else(|| "?".into())
+                    line.map_or_else(|| "?".into(), |line| line.to_string())
                 ),
                 (None, Some(line)) => format!(" [commit-message:{line}]"),
                 (None, None) => String::new(),
             };
-            text.push_str(&format!("  - {}{}\n", clean(&finding.message), reference));
+            _ = writeln!(text, "  - {}{}", clean(&finding.message), reference);
         }
         for (name, capture) in [("stdout", &item.stdout), ("stderr", &item.stderr)] {
             if let Some(capture) = capture {
                 if capture.total_bytes == 0 {
                     continue;
                 }
-                text.push_str(&format!(
-                    "  {name}: {} bytes{}\n",
+                _ = writeln!(
+                    text,
+                    "  {name}: {} bytes{}",
                     capture.total_bytes,
                     if capture.truncated {
                         " (truncated)"
                     } else {
                         ""
                     }
-                ));
+                );
                 for line in capture.text.lines() {
-                    text.push_str(&format!("    {}\n", clean(line)));
+                    _ = writeln!(text, "    {}", clean(line));
                 }
             }
         }
     }
     for limitation in &report.snapshot.limitations {
-        text.push_str(&format!("Snapshot limitation: {}\n", clean(limitation)));
+        _ = writeln!(text, "Snapshot limitation: {}", clean(limitation));
     }
     text
 }
+#[must_use]
 pub fn render_changes(changes: &Changes, color: bool) -> String {
-    let count = changes
-        .total_files
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| "unavailable (partial snapshot)".into());
+    let count = changes.total_files.map_or_else(
+        || "unavailable (partial snapshot)".into(),
+        |n| n.to_string(),
+    );
     let mut text = format!(
         "\n{} · changed files since verification: {count}\n",
         paint(
@@ -1057,7 +1117,7 @@ pub fn render_changes(changes: &Changes, color: bool) -> String {
         text.push_str("  Git HEAD changed since verification\n");
     }
     for path in &changes.sample_paths {
-        text.push_str(&format!("  {} (line counts unavailable)\n", clean(path)));
+        _ = writeln!(text, "  {} (line counts unavailable)", clean(path));
     }
     text.push_str("Insertions/deletions since verification: unavailable (hash-only baseline)\n");
     text

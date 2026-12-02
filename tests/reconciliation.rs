@@ -257,7 +257,7 @@ fn filesystem_permission_failure_applies_no_hooks() {
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o555)).unwrap();
     let result = reconciliation::apply(&p, &plan);
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
-    if unsafe { libc::geteuid() } != 0 {
+    if !rustix::process::geteuid().is_root() {
         let diagnostic = format!("{:#}", result.unwrap_err());
         assert!(
             diagnostic.contains("stage hook")
@@ -331,7 +331,7 @@ fn approval_updates_removals_and_idempotency() {
     assert!(metadata.permissions().mode() & 0o111 != 0);
     let output = ok(cli(root.path(), &["sync"]));
     assert_eq!(output.stdout, b"Already synchronized.\n");
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     // Outdated managed content is restored to the fixed execution point.
     fs::write(
         &path,
@@ -733,27 +733,10 @@ fn stale_approval_and_interrupted_changes_can_be_recovered() {
 
 #[test]
 fn actual_terminal_approval_and_rejection_gate_execution() {
-    use std::{
-        io::{Read, Write},
-        os::fd::FromRawFd,
-    };
+    use std::io::{Read, Write};
     fn terminal(root: &Path, args: &[&str], answer: &[u8]) -> std::process::ExitStatus {
-        let (mut master_fd, mut slave_fd) = (-1, -1);
         // A real PTY exercises terminal detection; pipes deliberately cannot approve.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master_fd,
-                    &mut slave_fd,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
-        let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
-        let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
+        let (mut master, slave) = support::open_pty(None);
         let mut child = support::command(env!("CARGO_BIN_EXE_please"))
             .args(args)
             .current_dir(root)
@@ -853,7 +836,7 @@ fn auto_approve_reconciles_noninteractively_without_executing_rules() {
         .unwrap();
     let repeated = ok(cli(root.path(), &["sync", "--yes"]));
     assert_eq!(repeated.stdout, b"Already synchronized.\n");
-    assert!(repeated.stderr.is_empty());
+    assert_eq!(repeated.stderr, [] as [u8; 0]);
     assert_eq!(
         before,
         fs::metadata(hook(root.path(), "pre-commit"))
@@ -1112,7 +1095,7 @@ fn managed_sections_identify_the_repository() {
                 .filter_map(|line| line.strip_prefix("# Please Behave repository: "))
                 .collect();
             assert_eq!(values.len(), 1);
-            assert!(!values[0].is_empty());
+            assert_ne!(values[0], "");
             owners.insert(values[0].to_owned());
         }
         assert_eq!(owners.len(), 1);

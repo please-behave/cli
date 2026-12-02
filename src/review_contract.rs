@@ -3,6 +3,7 @@ use crate::{
     limits::MAX_SUMMARY_CHARS,
     report::{Finding, Status},
 };
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -33,6 +34,7 @@ pub struct ReviewVerdict {
     pub findings: Vec<Finding>,
 }
 pub const VERDICTS: [Status; 3] = [Status::Pass, Status::Fail, Status::Error];
+#[must_use]
 pub fn valid_summary(reason: &str) -> bool {
     !reason.trim().is_empty()
         && reason.chars().count() <= MAX_SUMMARY_CHARS
@@ -43,22 +45,28 @@ pub fn valid_summary(reason: &str) -> bool {
 
 /// Describe the response document of an adapter. Byte bounds and evidence existence/line
 /// ranges still require local validation.
-pub fn schema() -> Value {
+///
+/// # Errors
+/// Fails when the embedded response schema no longer has the expected shape.
+pub fn schema() -> Result<Value> {
     let mut schema: Value = serde_json::from_str(include_str!(
         "../why/contracts/adapter/response.schema.json"
-    ))
-    .expect("embedded adapter response schema is valid JSON");
+    ))?;
     let object = schema
         .as_object_mut()
-        .expect("response schema is an object");
+        .context("response schema is an object")?;
     object.remove("$schema");
     object.remove("title");
-    let properties = object["properties"].as_object_mut().unwrap();
+    let properties = object
+        .get_mut("properties")
+        .and_then(Value::as_object_mut)
+        .context("response schema has properties")?;
     properties.remove("protocol_version");
     properties.remove("usage");
-    object["required"]
-        .as_array_mut()
-        .unwrap()
+    object
+        .get_mut("required")
+        .and_then(Value::as_array_mut)
+        .context("response schema has required properties")?
         .retain(|name| name != "protocol_version");
-    schema
+    Ok(schema)
 }

@@ -26,7 +26,6 @@ fn project() -> tempfile::TempDir {
     );
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::check(root.path(), "a", &["check"], "exit 0");
     support::check(root.path(), "b", &["check"], "exit 0");
     let path = root.path().join(".please/config.toml");
@@ -91,7 +90,10 @@ fn history_persists_and_changes_dispatch_without_changing_plan() {
         .unwrap()
         .duration_ms
         .max(1);
-    assert_eq!(history["estimates"]["check"]["b"], (10000 + sample) / 2);
+    assert_eq!(
+        history["estimates"]["check"]["b"],
+        u64::midpoint(10000, sample)
+    );
 }
 #[test]
 fn corrupt_and_unwritable_cache_never_change_verification() {

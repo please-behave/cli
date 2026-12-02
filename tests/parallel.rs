@@ -27,7 +27,6 @@ fn project() -> TempDir {
     );
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::configure_adapter(root.path());
     root
 }

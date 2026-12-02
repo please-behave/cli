@@ -37,8 +37,7 @@ fn headings(lines: &[&str]) -> Vec<(usize, usize, String)> {
             }
             continue;
         }
-        if matches!(first, Some(b'`' | b'~')) {
-            let marker = first.unwrap();
+        if let Some(marker @ (b'`' | b'~')) = first {
             let count = content.bytes().take_while(|c| *c == marker).count();
             if count >= 3 {
                 fence = Some((marker, count));
@@ -126,8 +125,7 @@ pub fn collect(root: &Path, reviews: &[&Review]) -> Result<Vec<Excerpt>> {
             total += text.len();
             ensure!(
                 total <= MAX_CONTEXT_BYTES,
-                "selected review context exceeds {} bytes; select fewer headings",
-                MAX_CONTEXT_BYTES
+                "selected review context exceeds {MAX_CONTEXT_BYTES} bytes; select fewer headings"
             );
             excerpts.push(Excerpt {
                 path: path.into(),

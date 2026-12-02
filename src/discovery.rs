@@ -2,11 +2,14 @@
 use crate::{
     config::source_path,
     config::{self, Check, Config, Review, RuleDefinition, RuleSet},
-    limits::*,
+    limits::{
+        MAX_INSTRUCTION_BYTES, MAX_METADATA_BYTES, MAX_RULE_NAME_CHARS, MAX_RULE_VERSION_CHARS,
+        MAX_RULES,
+    },
     repository_identity,
     rule_digest::RuleMetadata,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -57,7 +60,7 @@ pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
             import
                 .rule_parameters
                 .into_values()
-                .flat_map(|v| v.into_values()),
+                .flat_map(std::collections::BTreeMap::into_values),
             &mut paths,
         );
     }
@@ -160,14 +163,12 @@ pub(crate) fn load_external(
             .parent()
             .and_then(Path::file_name)
             .and_then(|s| s.to_str());
-        ensure!(
-            matches!(kind, Some("checks" | "reviews")),
-            "rule reference must name a directory directly under checks/ or reviews/: {reference:?}"
-        );
-        directories.insert(
-            directory.strip_prefix(root)?.to_path_buf(),
-            kind.unwrap().to_owned(),
-        );
+        let Some(kind @ ("checks" | "reviews")) = kind else {
+            bail!(
+                "rule reference must name a directory directly under checks/ or reviews/: {reference:?}"
+            );
+        };
+        directories.insert(directory.strip_prefix(root)?.to_path_buf(), kind.to_owned());
         ensure!(directories.len() <= MAX_RULES, "at most {MAX_RULES} rules");
     }
     let mut loaded = load_rules(
@@ -184,17 +185,20 @@ pub(crate) fn load_external(
     let ids: std::collections::BTreeMap<_, _> = loaded
         .checks
         .iter()
-        .map(|(source, rule)| (source.parent().unwrap().to_path_buf(), rule.id.clone()))
+        .map(|(source, rule)| (source.parent().map(Path::to_path_buf), rule.id.clone()))
         .chain(
             loaded
                 .reviews
                 .iter()
-                .map(|(source, rule)| (source.parent().unwrap().to_path_buf(), rule.id.clone())),
+                .map(|(source, rule)| (source.parent().map(Path::to_path_buf), rule.id.clone())),
         )
+        .filter_map(|(directory, id)| Some((directory?, id)))
         .collect();
     for reference in &mut set.rules {
         let directory = source_path(root, Path::new(reference.id()))?;
-        *reference.id_mut() = ids[directory.strip_prefix(root)?].clone();
+        reference
+            .id_mut()
+            .clone_from(&ids[directory.strip_prefix(root)?]);
     }
     loaded.adapters = adapters(root, &selected.join("adapters"))?;
     loaded.rule_sets.push((central, set));
@@ -429,8 +433,10 @@ fn load_rules(
                 loaded.reviews.push((
                     path.clone(),
                     Review {
-                        include_content: review.include_content,
-                        include_change_set: review.include_change_set,
+                        inclusion: config::ReviewInclusion {
+                            include_content: review.include_content,
+                            include_change_set: review.include_change_set,
+                        },
                         trigger: review.trigger,
                         adapter: review.adapter,
                         adapter_parameters: review.parameters,
@@ -453,7 +459,7 @@ fn load_rules(
                 path.display(),
                 if kind == "checks" { "check" } else { "review" }
             ),
-        };
+        }
         ensure!(
             loaded.checks.len() + loaded.reviews.len() <= MAX_RULES,
             "at most {MAX_RULES} rules"

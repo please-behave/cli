@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
+    fmt::Write as _,
     fs::{self, Permissions},
     io::{IsTerminal, Write},
     path::{Component, Path, PathBuf},
@@ -78,21 +79,22 @@ pub struct Plan {
     changes: Vec<Change>,
 }
 impl Plan {
+    #[must_use]
     pub fn synchronized(&self) -> bool {
         self.changes.is_empty()
     }
+    #[must_use]
     pub fn display(&self) -> String {
-        self.changes
-            .iter()
-            .map(|change| {
-                let action = match (&change.before, &change.after) {
-                    (None, _) => "Create hook",
-                    (_, None) => "Remove owned hook",
-                    _ => "Update hook managed section/permissions (preserve unmanaged content)",
-                };
-                format!("  {action}: {}\n", change.path.display())
-            })
-            .collect()
+        let mut text = String::new();
+        for change in &self.changes {
+            let action = match (&change.before, &change.after) {
+                (None, _) => "Create hook",
+                (_, None) => "Remove owned hook",
+                _ => "Update hook managed section/permissions (preserve unmanaged content)",
+            };
+            _ = writeln!(text, "  {action}: {}", change.path.display());
+        }
+        text
     }
 }
 
@@ -200,12 +202,12 @@ fn location(project: &Project) -> Result<(PathBuf, String)> {
 }
 
 #[cfg(unix)]
-fn mode(permissions: Permissions) -> u32 {
+fn mode(permissions: &Permissions) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     permissions.mode() & 0o7777
 }
 #[cfg(not(unix))]
-fn mode(_: Permissions) -> u32 {
+fn mode(_: &Permissions) -> u32 {
     0o755
 }
 #[cfg(unix)]
@@ -232,7 +234,7 @@ fn read(path: &Path) -> Result<Option<FileState>> {
     );
     Ok(Some(FileState {
         text: crate::config::read_bounded(path, crate::limits::MAX_METADATA_BYTES)?,
-        mode: mode(metadata.permissions()),
+        mode: mode(&metadata.permissions()),
     }))
 }
 
@@ -285,7 +287,7 @@ fn desired(
                 && text.as_bytes().get(end) == Some(&b'\n'),
             "hook conflict: malformed ownership markers"
         );
-        let section = &text[start..end + 1];
+        let section = &text[start..=end];
         let owner_line = format!("# Please Behave repository: {owner}\n");
         ensure!(
             section

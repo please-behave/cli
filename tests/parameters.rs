@@ -28,7 +28,6 @@ fn project() -> TempDir {
     );
     please::init::init(root.path()).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::configure_adapter(root.path());
     root
 }
@@ -78,7 +77,7 @@ test -z "$(env | grep '^PLEASE_' | grep -v '^PLEASE_ACTIVE_HOOK=' || true)" || e
     parameters(
         root.path(),
         "parameters",
-        r#"
+        r"
 [parameters.label]
 type = 'string'
 required = true
@@ -89,7 +88,7 @@ required = true
 value = 'conventions/scopes.txt'
 [parameters.unused]
 type = 'file'
-"#,
+",
     );
     assert_eq!(run(root.path()).overall, Status::Pass);
     // Root-level parameter files work too.
@@ -278,7 +277,7 @@ fn outcomes_distinguish_violations_from_missing_processes_scripts_and_signals() 
             report.results[0].reason
         );
         if status == Status::Pass {
-            assert!(report.results[0].reason.is_empty());
+            assert_eq!(report.results[0].reason, "");
             assert_eq!(report.results[0].exit_code, Some(0));
         }
         if script.contains("details") {

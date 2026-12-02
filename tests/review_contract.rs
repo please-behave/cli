@@ -38,7 +38,7 @@ fn object_contract(schema: &Value, wire: &Value) {
 }
 #[test]
 fn schema_and_wire_types_cover_the_same_fields() {
-    let schema = review_contract::schema();
+    let schema = review_contract::schema().unwrap();
     let wire = serde_json::to_value(AdapterVerdict {
         reason: "Evidence inspected".into(),
         explanation: Some("Longer explanation".into()),
@@ -129,14 +129,14 @@ fn review_contract_enforces_boundaries_and_cited_evidence_locally() {
             "blank-summary" => verdict["reason"] = "  ".into(),
             "blank-explanation" => verdict["explanation"] = "  ".into(),
             "long-explanation" => {
-                verdict["explanation"] = "é".repeat(MAX_EXPLANATION_BYTES / 2 + 1).into()
+                verdict["explanation"] = "é".repeat(MAX_EXPLANATION_BYTES / 2 + 1).into();
             }
             "too-many-findings" => {
-                verdict["findings"] = vec![verdict["findings"][0].clone(); MAX_FINDINGS + 1].into()
+                verdict["findings"] = vec![verdict["findings"][0].clone(); MAX_FINDINGS + 1].into();
             }
             "long-byte-message" => {
                 verdict["findings"][0]["message"] =
-                    "é".repeat(MAX_FINDING_MESSAGE_BYTES / 2 + 1).into()
+                    "é".repeat(MAX_FINDING_MESSAGE_BYTES / 2 + 1).into();
             }
             "blank-message" => verdict["findings"][0]["message"] = "  ".into(),
             "zero-line" => verdict["findings"][0]["line"] = 0.into(),

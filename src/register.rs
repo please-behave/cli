@@ -204,7 +204,7 @@ fn validate_source(source: &str) -> Result<()> {
     ensure!(
         source.chars().count() <= 256
             && !source.chars().any(char::is_control)
-            && !source.ends_with(".git")
+            && Path::new(source).extension().is_none_or(|e| e != "git")
             && !source.ends_with('/')
             && source.split_once('/').is_some_and(|(host, path)| {
                 !host.contains('@')

@@ -7,6 +7,7 @@ use please::{
     config, external, planner,
     report::{self, Status},
 };
+use std::fmt::Write as _;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -84,7 +85,7 @@ impl Fixture {
         support::write(
             &adapters,
             "packages/quality/adapter.py",
-            r#"import json, pathlib, sys
+            r"import json, pathlib, sys
 request = json.load(sys.stdin)
 assert pathlib.Path(sys.argv[1]).read_text() == 'shared resource\n'
 assert request['reviews'][0]['parameters']['model'] == 'offline-fixture'
@@ -92,13 +93,12 @@ pathlib.Path('.git/adapter-called').write_text('called')
 if len(sys.argv) > 2 and sys.argv[2] == 'tamper':
     pathlib.Path(__file__).write_text('# modified during invocation\n')
 print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings':[{'message':'File inspected','path':'evidence','line':1}]}))
-"#,
+",
         );
         let rules_ref = commit(&rules);
         let adapter_ref = commit(&adapters);
         please::init::init(&consumer).unwrap();
         support::commit_all(&consumer);
-        support::use_head_as_change_base();
         fs::remove_dir_all(consumer.join(".please/checks")).unwrap();
         fs::remove_dir_all(consumer.join(".please/reviews")).unwrap();
         support::write(&consumer, "evidence", "Verified evidence\n");
@@ -120,15 +120,17 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
         support::trust(&self.rules);
         support::trust(&self.adapters);
         if rules {
-            text += &format!(
-                "[[imports]]\ngit = {:?}\npath = 'policy'\nref = {:?}\n",
+            _ = writeln!(
+                text,
+                "[[imports]]\ngit = {:?}\npath = 'policy'\nref = {:?}",
                 self.rules.to_str().unwrap(),
                 self.rules_ref
             );
         }
         if adapter {
-            text += &format!(
-                "[[adapter_imports]]\nid = 'quality'\ngit = {:?}\npath = 'packages/quality'\nref = {:?}\n",
+            _ = writeln!(
+                text,
+                "[[adapter_imports]]\nid = 'quality'\ngit = {:?}\npath = 'packages/quality'\nref = {:?}",
                 self.adapters.to_str().unwrap(),
                 self.adapter_ref
             );
@@ -138,16 +140,6 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
     fn load(&self, refresh: bool) -> anyhow::Result<config::Project> {
         external::load(&self.consumer, refresh, Some(&self.cache))
     }
-    fn execute(&self, project: config::Project) -> report::Report {
-        please::verify_project_at(
-            project,
-            &Configured,
-            VerificationMode::AllRules,
-            Some("check"),
-            &mut |_| {},
-        )
-        .unwrap()
-    }
     fn cached(&self, project: &config::Project) -> PathBuf {
         let origin = &project.external_adapters["quality"].origin;
         self.cache
@@ -156,6 +148,17 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
             .join(&origin.commit)
             .join("contents")
     }
+}
+
+fn execute(project: config::Project) -> report::Report {
+    please::verify_project_at(
+        project,
+        &Configured,
+        VerificationMode::AllRules,
+        Some("check"),
+        &mut |_| {},
+    )
+    .unwrap()
 }
 
 #[test]
@@ -177,7 +180,7 @@ fn separate_adapter_and_ruleset_repositories_run_offline() {
     );
     fs::rename(&f.rules, f.rules.with_extension("offline")).unwrap();
     fs::rename(&f.adapters, f.adapters.with_extension("offline")).unwrap();
-    let report = f.execute(f.load(false).unwrap());
+    let report = execute(f.load(false).unwrap());
     support::assert_report_contract(&serde_json::to_value(&report).unwrap());
     assert_eq!(report.overall, Status::Pass, "{:?}", report.results);
     assert_eq!(report.plan.plan_id, plan.plan_id);
@@ -245,7 +248,7 @@ fn shared_repository_and_independent_revisions_are_supported() {
     f.adapters = f.rules.clone();
     f.adapter_ref = f.rules_ref.clone();
     f.configure(true, true);
-    let before = f.execute(f.load(true).unwrap());
+    let before = execute(f.load(true).unwrap());
     assert_eq!(before.overall, Status::Pass);
     assert_eq!(fs::read_dir(f.cache.join("git")).unwrap().count(), 1);
     let path = f.adapters.join("packages/quality/adapter.toml");
@@ -256,7 +259,7 @@ fn shared_repository_and_independent_revisions_are_supported() {
     .unwrap();
     f.adapter_ref = commit(&f.adapters);
     f.configure(true, true);
-    let after = f.execute(f.load(true).unwrap());
+    let after = execute(f.load(true).unwrap());
     assert_eq!(after.overall, Status::Pass);
     assert_ne!(before.plan.plan_id, after.plan.plan_id);
     assert_ne!(
@@ -392,7 +395,7 @@ fn cached_adapter_tampering_is_fatal_even_for_advisory_reviews() {
     assert!(f.load(false).is_err());
     let mut project = project;
     project.reviews[0].blocking = false;
-    let report = f.execute(project);
+    let report = execute(project);
     assert_eq!(report.overall, Status::Error);
     assert!(
         report
@@ -416,7 +419,7 @@ fn adapter_changes_during_execution_invalidate_the_verdict() {
     f.configure(true, true);
     let mut project = f.load(true).unwrap();
     project.reviews[0].blocking = false;
-    let report = f.execute(project);
+    let report = execute(project);
     assert!(f.consumer.join(".git/adapter-called").exists());
     assert_eq!(report.overall, Status::Error);
     assert!(report.results.iter().any(|r| r.configuration_error));
@@ -461,7 +464,7 @@ fn executable_references_and_literal_arguments_preserve_token_boundaries() {
     );
     f.adapter_ref = commit(&f.adapters);
     f.configure(true, true);
-    let report = f.execute(f.load(true).unwrap());
+    let report = execute(f.load(true).unwrap());
     assert_eq!(report.overall, Status::Pass, "{:?}", report.results);
 }
 
@@ -481,11 +484,11 @@ fn imported_message_review_uses_an_independent_cached_adapter() {
     support::write(
         &f.adapters,
         "packages/quality/adapter.py",
-        r#"import json, sys
+        r"import json, sys
 request = json.load(sys.stdin)
 assert request['input']['commit_message']['lines'][0] == {'number': 1, 'text': 'fix: preserve focus'}
 print(json.dumps({'protocol_version':1,'reason':'Message inspected','findings':[{'path':None,'line':3,'message':'Specific imperative summary'}]}))
-"#,
+",
     );
     f.rules_ref = commit(&f.rules);
     f.adapter_ref = commit(&f.adapters);

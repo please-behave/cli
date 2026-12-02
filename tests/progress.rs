@@ -92,7 +92,7 @@ fn names_are_saved_without_changing_identity_and_disambiguated_consistently() {
 fn invalid_names_are_rejected_including_disabled_rules() {
     // @verifies REQ-0136: invalid display names are rejected even for disabled rules.
     for name in [
-        "".into(),
+        String::new(),
         " leading".into(),
         "trailing ".into(),
         "two\nlines".into(),
@@ -264,11 +264,7 @@ fn terminal_rows_are_bounded_and_success_replaces_running_state() {
                 < 60
         );
     }
-    assert!(
-        renderer
-            .render(&Progress::Phase("Saving report"))
-            .is_empty()
-    );
+    assert_eq!(renderer.render(&Progress::Phase("Saving report")), "");
 }
 #[test]
 // @verifies REQ-0271: an empty execution explicitly says that no rules executed.
@@ -296,33 +292,11 @@ fn empty_execution_and_integrity_failures_do_not_claim_rule_success() {
 
 #[cfg(unix)]
 fn terminal_run(github_actions: bool) -> (String, String) {
-    use std::{io::Read, os::fd::FromRawFd, process::Stdio};
+    use std::{io::Read, process::Stdio};
     let root = project();
     named(&root, "first", "First check");
-    let mut master = 0;
-    let mut slave = 0;
-    let mut size = libc::winsize {
-        ws_row: 24,
-        ws_col: 100,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
     // The slave is the child's stderr terminal; reading the master observes the UI.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                // libc declares this pointer mutable on macOS and const on Linux.
-                &raw mut size,
-            )
-        },
-        0
-    );
-    let mut reader = unsafe { fs::File::from_raw_fd(master) };
-    let writer = unsafe { fs::File::from_raw_fd(slave) };
+    let (mut reader, writer) = support::open_pty(Some((24, 100)));
     let mut command = support::command(env!("CARGO_BIN_EXE_please"));
     command.args(["run", "--at", "check"]);
     if github_actions {
@@ -351,7 +325,11 @@ fn terminal_run(github_actions: bool) -> (String, String) {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(n) => bytes.extend_from_slice(&buffer[..n]),
-                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
+                Err(error)
+                    if error.raw_os_error() == Some(rustix::io::Errno::IO.raw_os_error()) =>
+                {
+                    break;
+                }
                 Err(error) => panic!("PTY read failed: {error}"),
             }
         }
@@ -491,15 +469,14 @@ fn elapsed_ticks_waiting_states_and_short_boards_are_bounded() {
         "{frame}"
     );
     assert!(frame.lines().count() <= 4);
-    assert!(
-        renderer
-            .render_at(
-                &Progress::Tick,
-                now + std::time::Duration::from_millis(2050)
-            )
-            .is_empty()
+    assert_eq!(
+        renderer.render_at(
+            &Progress::Tick,
+            now + std::time::Duration::from_millis(2050)
+        ),
+        ""
     );
-    assert!(terminal::render_progress(&Progress::Tick, false).is_empty());
+    assert_eq!(terminal::render_progress(&Progress::Tick, false), "");
     let mut narrow = terminal::ProgressRenderer::new(true, false, 20, 2);
     let plain = narrow.render(&Progress::RuleQueued {
         number: 1,

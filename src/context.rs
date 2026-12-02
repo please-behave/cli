@@ -207,8 +207,8 @@ fn parse_status(text: &str, limit: usize) -> Result<Status> {
             }
             'u' => status.conflicted.push(json!(path), weight),
             _ => {
-                let mut states = fields[1].chars();
-                let (index, tree) = (states.next().unwrap_or('.'), states.next().unwrap_or('.'));
+                let mut kinds = fields[1].chars();
+                let (index, tree) = (kinds.next().unwrap_or('.'), kinds.next().unwrap_or('.'));
                 if index != '.' {
                     let old = original.filter(|_| matches!(index, 'R' | 'C'));
                     status
@@ -496,7 +496,7 @@ fn prune(base: &Path, keep: usize, current: &str) {
         return;
     };
     let mut runs: Vec<String> = entries
-        .filter_map(|entry| entry.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| name != current)
@@ -550,7 +550,7 @@ pub fn prepare(project: &Project, point: &str, hook: Option<&HookContext>) -> Re
         "head": head_value,
         "workspace": workspace_value,
     });
-    let object = document.as_object_mut().expect("context is an object");
+    let object = document.as_object_mut().context("context is an object")?;
     if let Some(hook) = hook {
         // The managed hook always passes exactly one message file; other shapes omit the section.
         if hook.event() == "commit-msg" && hook.arguments().len() == 1 {

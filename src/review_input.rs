@@ -25,6 +25,7 @@ pub struct MessageLine {
     pub text: String,
 }
 impl CommitMessage {
+    #[must_use]
     pub fn text(&self) -> String {
         self.lines
             .iter()
@@ -54,6 +55,7 @@ pub struct ReviewScope {
 }
 
 /// The changed files that are in the scope of a review: all of them without triggers.
+#[must_use]
 pub fn scope_changes<'a>(review: &Review, changes: &'a ChangeSet) -> Vec<&'a Change> {
     changes
         .files
@@ -186,7 +188,7 @@ fn scope(
     let mut files = Vec::new();
     for change in &selected {
         let (mut content, mut binary) = (None, false);
-        let readable = review.include_content
+        let readable = review.inclusion.include_content
             && change.state != State::Deleted
             && snapshot.files.contains_key(&change.path);
         if readable {
@@ -214,7 +216,7 @@ fn scope(
             binary,
         });
     }
-    let change_set = if review.include_change_set {
+    let change_set = if review.inclusion.include_change_set {
         let paths: Vec<_> = selected.iter().map(|c| c.path.clone()).collect();
         Some(change_set::patch(&project.root, &changes.source, &paths)?)
     } else {

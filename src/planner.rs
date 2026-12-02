@@ -1,14 +1,17 @@
 //! Offline rule selection and bounded preparation, shared by preview and execution.
 use crate::{
     change_set,
-    config::Project,
+    config::{Check, Project, Review},
     git_snapshot::{self, Snapshot},
     review_context,
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 pub const PLAN_SCHEMA_VERSION: u32 = 1;
 
@@ -36,6 +39,7 @@ pub struct Rule {
     pub origin: Option<crate::rules::EffectiveRule>,
 }
 impl Rule {
+    #[must_use]
     pub fn display_name(&self) -> &str {
         self.name
             .as_deref()
@@ -112,6 +116,7 @@ pub struct Plan {
 }
 impl Plan {
     /// Human labels are independent of the technical execution identities.
+    #[must_use]
     pub fn display_names(&self) -> std::collections::BTreeMap<String, String> {
         let mut names = std::collections::BTreeMap::new();
         let mut used = BTreeSet::new();
@@ -127,8 +132,7 @@ impl Plan {
                 .origin
                 .as_ref()
                 .and_then(|o| o.external.as_ref())
-                .map(|o| o.path.rsplit('/').next().unwrap_or(&o.path))
-                .unwrap_or("local");
+                .map_or("local", |o| o.path.rsplit('/').next().unwrap_or(&o.path));
             let label = if duplicate {
                 format!("{base} [{origin}]")
             } else {
@@ -145,9 +149,11 @@ impl Plan {
         names
     }
 
+    #[must_use]
     pub fn executable(&self) -> bool {
         self.status == "planned"
     }
+    #[must_use]
     pub fn schedules(&self, id: &str) -> bool {
         self.scheduled.iter().any(|r| r.id == id)
     }
@@ -161,9 +167,11 @@ pub struct PreparedPlan {
 fn metadata_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     match parts.as_slice() {
-        [".please", "config.toml" | "adapter.toml"] => true,
-        [".please", "checks" | "reviews", _, "rule.toml"] => true,
-        [".please", "rule-sets" | "adapters", filename] => filename.ends_with(".toml"),
+        [".please", "config.toml" | "adapter.toml"]
+        | [".please", "checks" | "reviews", _, "rule.toml"] => true,
+        [".please", "rule-sets" | "adapters", filename] => {
+            Path::new(filename).extension().is_some_and(|e| e == "toml")
+        }
         _ => false,
     }
 }
@@ -176,97 +184,117 @@ pub fn build(
     build_with_context(project, requested, checks_only, None)
 }
 
-pub fn build_with_context(
-    project: &Project,
-    requested: Option<&str>,
-    checks_only: bool,
-    hook: Option<&crate::reconciliation::HookContext>,
-) -> Result<PreparedPlan> {
-    let name = requested.unwrap_or("pre-push");
-    anyhow::ensure!(
-        project.effective.points.contains(name),
-        "unknown execution point: {name}"
-    );
-    let selects = |id: &str| {
-        project
-            .effective
-            .rules
-            .get(id)
-            .is_some_and(|r| r.execution_points.contains(name))
-    };
-    let snapshot = git_snapshot::capture(&project.root).unwrap_or_else(|error| Snapshot {
+type ChangeResult = Result<change_set::ChangeSet>;
+
+#[derive(Default)]
+struct RuleSelection {
+    scheduled: Vec<Rule>,
+    omitted: Vec<Omission>,
+    disabled_rules: Vec<Rule>,
+    required_ids: Vec<String>,
+}
+
+struct Candidate<'a> {
+    id: &'a String,
+    display_name: &'a String,
+    kind: &'static str,
+    description: &'a String,
+    enabled: bool,
+    blocking: bool,
+}
+
+fn selects(project: &Project, point: &str, id: &str) -> bool {
+    project
+        .effective
+        .rules
+        .get(id)
+        .is_some_and(|r| r.execution_points.contains(point))
+}
+
+fn capture_snapshot(project: &Project) -> Snapshot {
+    git_snapshot::capture(&project.root).unwrap_or_else(|error| Snapshot {
         head: None,
         fingerprint: String::new(),
-        files: Default::default(),
+        files: BTreeMap::default(),
         complete: false,
         limitations: vec![format!("{error:#}")],
+    })
+}
+
+fn candidates(project: &Project) -> impl Iterator<Item = Candidate<'_>> {
+    let checks = project.checks.iter().map(|r| Candidate {
+        id: &r.id,
+        display_name: &r.name,
+        kind: "check",
+        description: &r.description,
+        enabled: r.enabled,
+        blocking: true,
     });
-    let needs_changes = !checks_only && project.reviews.iter().any(|r| r.enabled && selects(&r.id));
-    let changes = needs_changes.then(|| change_set::collect(&project.root, name, hook));
-    let mut scheduled = Vec::new();
-    let mut omitted = Vec::new();
-    let mut disabled_rules = Vec::new();
-    let mut required_ids = Vec::new();
-    let mut blocking_reasons = Vec::new();
-    if let Some(Err(error)) = &changes {
-        blocking_reasons.push(format!("Cannot determine review changes: {error:#}"));
+    let reviews = project.reviews.iter().map(|r| Candidate {
+        id: &r.id,
+        display_name: &r.name,
+        kind: "review",
+        description: &r.description,
+        enabled: r.enabled,
+        blocking: r.blocking,
+    });
+    checks.chain(reviews)
+}
+
+fn rule_for(
+    project: &Project,
+    point: &str,
+    candidate: &Candidate<'_>,
+    review: Option<&Review>,
+) -> Rule {
+    let id = candidate.id;
+    let selected_by = if candidate.enabled {
+        vec![format!("at:{point}")]
+    } else {
+        vec![]
+    };
+    let adapter = review.and_then(|r| r.adapter.clone());
+    let adapter_profile = adapter.as_ref().map(|id| project.adapters[id].clone());
+    Rule {
+        adapter_origin: adapter
+            .as_ref()
+            .and_then(|id| project.external_adapters.get(id))
+            .map(|source| source.origin.clone()),
+        depends_on: project
+            .checks
+            .iter()
+            .find(|r| r.id == *id)
+            .map(|r| r.depends_on.clone())
+            .unwrap_or_default(),
+        adapter,
+        adapter_profile,
+        id: id.clone(),
+        rule_metadata: project.rule_metadata.get(id).cloned(),
+        name: Some(candidate.display_name.clone()),
+        kind: candidate.kind.into(),
+        description: candidate.description.clone(),
+        blocking: candidate.blocking,
+        selected_by,
+        origin: project.effective.rules.get(id).cloned(),
     }
-    for (id, display_name, kind, description, enabled, blocking) in project
-        .checks
-        .iter()
-        .map(|r| (&r.id, &r.name, "check", &r.description, r.enabled, true))
-        .chain(project.reviews.iter().map(|r| {
-            (
-                &r.id,
-                &r.name,
-                "review",
-                &r.description,
-                r.enabled,
-                r.blocking,
-            )
-        }))
-    {
-        if !selects(id) && enabled {
+}
+
+fn select_rules(project: &Project, point: &str, changes: Option<&ChangeResult>) -> RuleSelection {
+    let mut selection = RuleSelection::default();
+    for candidate in candidates(project) {
+        let id = candidate.id;
+        if !selects(project, point, id) && candidate.enabled {
             continue;
         }
-        let origin = project.effective.rules.get(id).cloned();
-        let selected_by = if enabled {
-            vec![format!("at:{name}")]
-        } else {
-            vec![]
-        };
         let review = project.reviews.iter().find(|r| r.id == *id);
-        let adapter = review.and_then(|r| r.adapter.clone());
-        let adapter_profile = adapter.as_ref().map(|id| project.adapters[id].clone());
-        let rule = Rule {
-            adapter_origin: adapter
-                .as_ref()
-                .and_then(|id| project.external_adapters.get(id))
-                .map(|source| source.origin.clone()),
-            depends_on: project
-                .checks
-                .iter()
-                .find(|r| r.id == *id)
-                .map(|r| r.depends_on.clone())
-                .unwrap_or_default(),
-            adapter,
-            adapter_profile,
-            id: id.clone(),
-            rule_metadata: project.rule_metadata.get(id).cloned(),
-            name: Some(display_name.clone()),
-            kind: kind.into(),
-            description: description.clone(),
-            blocking,
-            selected_by,
-            origin,
-        };
-        if !enabled {
-            disabled_rules.push(rule);
+        let rule = rule_for(project, point, &candidate, review);
+        if !candidate.enabled {
+            selection.disabled_rules.push(rule);
             continue;
         }
-        if let (Some(review), Some(Ok(changed))) = (review, &changes) {
+        if let (Some(review), Some(Ok(changed))) = (review, changes) {
             if crate::review_input::scope_changes(review, changed).is_empty() {
-                omitted.push(Omission {
+                selection.omitted.push(Omission {
                     rule,
                     reason: if review.trigger.is_some() {
                         "trigger_not_matched"
@@ -278,27 +306,13 @@ pub fn build_with_context(
                 continue;
             }
         }
-        required_ids.push(id.clone());
-        scheduled.push(rule);
+        selection.required_ids.push(id.clone());
+        selection.scheduled.push(rule);
     }
-    validate_dependencies(project, &scheduled)?;
-    if needs_changes && changes.as_ref().is_some_and(|r| r.is_ok()) {
-        match git_snapshot::capture(&project.root) {
-            Ok(after) if git_snapshot::compare(&snapshot, &after, 0).state == "CURRENT" => {}
-            _ => blocking_reasons.push(
-                "Working files changed during change comparison or coverage is incomplete".into(),
-            ),
-        }
-    }
-    if !snapshot.complete {
-        blocking_reasons.push("Input snapshot is incomplete; no verification can start".into());
-    }
-    // Checks-only runs report reviews as NOT_RUN: no input is prepared and no adapter is needed.
-    let active: Vec<_> = project
-        .reviews
-        .iter()
-        .filter(|r| !checks_only && scheduled.iter().any(|p| p.id == r.id))
-        .collect();
+    selection
+}
+
+fn context_plan(active: &[&Review]) -> ContextPlan {
     let mut context = ContextPlan {
         scopes: vec![],
         selections: active
@@ -321,126 +335,98 @@ pub fn build_with_context(
     context
         .selections
         .dedup_by(|a, b| a.path == b.path && a.headings == b.headings);
-    let mut review_input = None;
-    if !active.is_empty() && blocking_reasons.is_empty() {
-        // At commit-msg the whole message is declared input, so its file is required.
-        let message_file = if name == "commit-msg" {
-            hook.ok_or_else(|| {
-                anyhow::anyhow!("a review at commit-msg requires the managed commit-msg hook")
-            })
-            .and_then(|hook| hook.commit_message_path(&project.root))
-            .map(Some)
-        } else {
-            Ok(None)
-        };
-        let prepared = message_file.and_then(|file| {
-            let changed = changes
-                .as_ref()
-                .and_then(|result| result.as_ref().ok())
-                .ok_or_else(|| anyhow::anyhow!("changed files are unavailable"))?;
-            crate::review_input::PreparedReviewInput::prepare_with_message(
-                project, &active, &snapshot, file, changed,
-            )
-        });
-        match prepared {
-            Ok(input) => {
-                context.selected_bytes = input.excerpts.iter().map(|e| e.text.len()).sum();
-                context.sections = input
-                    .excerpts
-                    .iter()
-                    .map(|e| ContextSection {
-                        path: e.path.clone(),
-                        start_line: e.start_line,
-                        end_line: e.end_line,
-                        bytes: e.text.len(),
-                    })
-                    .collect();
-                context.scopes = active
-                    .iter()
-                    .filter_map(|r| input.scopes.get(&r.id).map(|scope| (r, scope)))
-                    .map(|(review, scope)| ScopePlan {
-                        review: review.id.clone(),
-                        files: scope.files.iter().map(|f| f.path.clone()).collect(),
-                        content_bytes: scope
-                            .files
-                            .iter()
-                            .map(|f| f.content.as_ref().map_or(0, String::len))
-                            .sum(),
-                        change_set_bytes: scope.change_set.as_ref().map_or(0, String::len),
-                    })
-                    .collect();
-                review_input = Some(input);
-            }
-            Err(error) => blocking_reasons.push(format!("Cannot prepare review input: {error:#}")),
-        }
-    }
-    for review in &active {
-        if project.review_adapter(review).is_none() {
-            blocking_reasons.push(format!("Review {}: no adapter profile configured; configure .please/adapter.toml or select a named adapter profile", review.id));
-        }
-    }
-    let adapter = project.adapter.clone();
-    let mut plan = Plan {
-        change_base: changes
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .and_then(|changed| changed.base().map(str::to_owned)),
-        plan_schema_version: PLAN_SCHEMA_VERSION,
-        plan_id: String::new(),
-        status: if blocking_reasons.is_empty() {
-            "planned"
-        } else {
-            "blocked"
-        }
-        .into(),
-        blocking_reasons,
-        at: name.into(),
-        input: Input {
-            commit_message: review_input
-                .as_ref()
-                .and_then(|input| input.commit_message.as_ref().map(|m| m.text())),
-            kind: "worktree".into(),
-            head: snapshot.head.clone(),
-            fingerprint: snapshot.fingerprint.clone(),
-            complete: snapshot.complete,
-            limitations: snapshot.limitations.clone(),
-        },
-        checks_only,
-        bound_rule_sets: project
-            .versioned_rule_sets
-            .iter()
-            .filter(|(_, points)| points.contains(name))
-            .map(|(identity, _)| identity.clone())
-            .collect(),
-        scheduled,
-        omitted,
-        disabled_rules,
-        required_ids,
-        adapter,
-        adapter_availability_checked: false,
-        planned_model_calls: active
-            .iter()
-            .filter(|review| review.execution_error.is_none())
-            .filter(|review| review.parameters.resolve(&project.root, &review.id).is_ok())
-            .count(),
-        context,
+    context
+}
+
+fn prepare_review_input(
+    project: &Project,
+    point: &str,
+    hook: Option<&crate::reconciliation::HookContext>,
+    active: &[&Review],
+    snapshot: &Snapshot,
+    changes: Option<&ChangeResult>,
+) -> Result<crate::review_input::PreparedReviewInput> {
+    // At commit-msg the whole message is declared input, so its file is required.
+    let message_file = if point == "commit-msg" {
+        let hook = hook.ok_or_else(|| {
+            anyhow::anyhow!("a review at commit-msg requires the managed commit-msg hook")
+        })?;
+        Some(hook.commit_message_path(&project.root)?)
+    } else {
+        None
     };
-    // Normalize metadata separately from raw file hashes so TOML formatting and
-    // selector order do not change semantic identity. The report still
-    // records the exact raw snapshot for stability/freshness comparisons.
+    let changed_files = changes
+        .and_then(|result| result.as_ref().ok())
+        .ok_or_else(|| anyhow::anyhow!("changed files are unavailable"))?;
+    crate::review_input::PreparedReviewInput::prepare_with_message(
+        project,
+        active,
+        snapshot,
+        message_file,
+        changed_files,
+    )
+}
+
+fn describe_input(
+    context: &mut ContextPlan,
+    active: &[&Review],
+    input: &crate::review_input::PreparedReviewInput,
+) {
+    context.selected_bytes = input.excerpts.iter().map(|e| e.text.len()).sum();
+    context.sections = input
+        .excerpts
+        .iter()
+        .map(|e| ContextSection {
+            path: e.path.clone(),
+            start_line: e.start_line,
+            end_line: e.end_line,
+            bytes: e.text.len(),
+        })
+        .collect();
+    context.scopes = active
+        .iter()
+        .filter_map(|r| input.scopes.get(&r.id).map(|scope| (r, scope)))
+        .map(|(review, scope)| ScopePlan {
+            review: review.id.clone(),
+            files: scope.files.iter().map(|f| f.path.clone()).collect(),
+            content_bytes: scope
+                .files
+                .iter()
+                .map(|f| f.content.as_ref().map_or(0, String::len))
+                .sum(),
+            change_set_bytes: scope.change_set.as_ref().map_or(0, String::len),
+        })
+        .collect();
+}
+
+fn snapshot_changed_during_comparison(project: &Project, snapshot: &Snapshot) -> bool {
+    match git_snapshot::capture(&project.root) {
+        Ok(after) => git_snapshot::compare(snapshot, &after, 0).state != "CURRENT",
+        Err(_) => true,
+    }
+}
+
+/// Normalize metadata separately from raw file hashes so TOML formatting and
+/// selector order do not change semantic identity. The report still
+/// records the exact raw snapshot for stability/freshness comparisons.
+fn normalized_checks(project: &Project, point: &str) -> Vec<Check> {
     let mut checks: Vec<_> = project
         .checks
         .iter()
-        .filter(|r| selects(&r.id))
+        .filter(|r| selects(project, point, &r.id))
         .cloned()
         .collect();
     for check in &mut checks {
         check.run_at.sort();
     }
+    checks
+}
+
+fn normalized_reviews(project: &Project, point: &str) -> Vec<Review> {
     let mut reviews: Vec<_> = project
         .reviews
         .iter()
-        .filter(|r| selects(&r.id))
+        .filter(|r| selects(project, point, &r.id))
         .cloned()
         .collect();
     for review in &mut reviews {
@@ -457,16 +443,23 @@ pub fn build_with_context(
             .context
             .sort_by(|a, b| (&a.path, &a.headings).cmp(&(&b.path, &b.headings)));
     }
-    let files: std::collections::BTreeMap<_, _> = snapshot
+    reviews
+}
+
+fn plan_identity(
+    project: &Project,
+    plan: &Plan,
+    snapshot: &Snapshot,
+    review_input: Option<&crate::review_input::PreparedReviewInput>,
+) -> Result<String> {
+    let files: BTreeMap<_, _> = snapshot
         .files
         .iter()
         .filter(|(p, _)| !metadata_path(p))
         .collect();
-    let excerpts = review_input
-        .as_ref()
-        .map_or(&[][..], |input| input.excerpts.as_slice());
+    let excerpts = review_input.map_or(&[][..], |input| input.excerpts.as_slice());
     // Governance metadata is normalized above, so its formatting stays out of the scopes too.
-    let scopes: Option<std::collections::BTreeMap<_, _>> = review_input.as_ref().map(|input| {
+    let scopes: Option<BTreeMap<_, _>> = review_input.map(|input| {
         input
             .scopes
             .iter()
@@ -480,17 +473,130 @@ pub fn build_with_context(
             })
             .collect()
     });
+    let checks = normalized_checks(project, &plan.at);
+    let reviews = normalized_reviews(project, &plan.at);
     let named_adapters = project.adapters.clone();
     let identity = serde_json::json!({
         "plan_schema_version": PLAN_SCHEMA_VERSION, "verifier_version": env!("CARGO_PKG_VERSION"),
         "project": project.config.project,
-        "at": name, "checks_only": checks_only, "checks": checks, "reviews": reviews,
+        "at": plan.at, "checks_only": plan.checks_only, "checks": checks, "reviews": reviews,
         "adapter": plan.adapter, "named_adapters": named_adapters, "head": snapshot.head, "files": files, "context": excerpts, "scopes": scopes,
         "commit_message": plan.input.commit_message,
-        "adapter_origins": project.external_adapters.iter().map(|(id, source)| (id, &source.origin)).collect::<std::collections::BTreeMap<_,_>>(),
+        "adapter_origins": project.external_adapters.iter().map(|(id, source)| (id, &source.origin)).collect::<BTreeMap<_,_>>(),
         "complete": snapshot.complete, "change_base": plan.change_base, "scheduled": plan.scheduled, "omitted": plan.omitted,
     });
-    plan.plan_id = format!("{:x}", Sha256::digest(serde_json::to_vec(&identity)?));
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&identity)?)
+    ))
+}
+
+pub fn build_with_context(
+    project: &Project,
+    requested: Option<&str>,
+    checks_only: bool,
+    hook: Option<&crate::reconciliation::HookContext>,
+) -> Result<PreparedPlan> {
+    let name = requested.unwrap_or("pre-push");
+    anyhow::ensure!(
+        project.effective.points.contains(name),
+        "unknown execution point: {name}"
+    );
+    let snapshot = capture_snapshot(project);
+    let needs_changes = !checks_only
+        && project
+            .reviews
+            .iter()
+            .any(|r| r.enabled && selects(project, name, &r.id));
+    let changes = needs_changes.then(|| change_set::collect(&project.root, name, hook));
+    let mut blocking_reasons = Vec::new();
+    if let Some(Err(error)) = &changes {
+        blocking_reasons.push(format!("Cannot determine review changes: {error:#}"));
+    }
+    let selection = select_rules(project, name, changes.as_ref());
+    validate_dependencies(project, &selection.scheduled)?;
+    if needs_changes
+        && changes.as_ref().is_some_and(std::result::Result::is_ok)
+        && snapshot_changed_during_comparison(project, &snapshot)
+    {
+        blocking_reasons.push(
+            "Working files changed during change comparison or coverage is incomplete".into(),
+        );
+    }
+    if !snapshot.complete {
+        blocking_reasons.push("Input snapshot is incomplete; no verification can start".into());
+    }
+    // Checks-only runs report reviews as NOT_RUN: no input is prepared and no adapter is needed.
+    let active: Vec<_> = project
+        .reviews
+        .iter()
+        .filter(|r| !checks_only && selection.scheduled.iter().any(|p| p.id == r.id))
+        .collect();
+    let mut context = context_plan(&active);
+    let mut review_input = None;
+    if !active.is_empty() && blocking_reasons.is_empty() {
+        match prepare_review_input(project, name, hook, &active, &snapshot, changes.as_ref()) {
+            Ok(input) => {
+                describe_input(&mut context, &active, &input);
+                review_input = Some(input);
+            }
+            Err(error) => blocking_reasons.push(format!("Cannot prepare review input: {error:#}")),
+        }
+    }
+    for review in &active {
+        if project.review_adapter(review).is_none() {
+            blocking_reasons.push(format!("Review {}: no adapter profile configured; configure .please/adapter.toml or select a named adapter profile", review.id));
+        }
+    }
+    let mut plan = Plan {
+        change_base: changes
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|changed| changed.base().map(str::to_owned)),
+        plan_schema_version: PLAN_SCHEMA_VERSION,
+        plan_id: String::new(),
+        status: if blocking_reasons.is_empty() {
+            "planned"
+        } else {
+            "blocked"
+        }
+        .into(),
+        blocking_reasons,
+        at: name.into(),
+        input: Input {
+            commit_message: review_input.as_ref().and_then(|input| {
+                input
+                    .commit_message
+                    .as_ref()
+                    .map(super::review_input::CommitMessage::text)
+            }),
+            kind: "worktree".into(),
+            head: snapshot.head.clone(),
+            fingerprint: snapshot.fingerprint.clone(),
+            complete: snapshot.complete,
+            limitations: snapshot.limitations.clone(),
+        },
+        checks_only,
+        bound_rule_sets: project
+            .versioned_rule_sets
+            .iter()
+            .filter(|(_, points)| points.contains(name))
+            .map(|(identity, _)| identity.clone())
+            .collect(),
+        scheduled: selection.scheduled,
+        omitted: selection.omitted,
+        disabled_rules: selection.disabled_rules,
+        required_ids: selection.required_ids,
+        adapter: project.adapter.clone(),
+        adapter_availability_checked: false,
+        planned_model_calls: active
+            .iter()
+            .filter(|review| review.execution_error.is_none())
+            .filter(|review| review.parameters.resolve(&project.root, &review.id).is_ok())
+            .count(),
+        context,
+    };
+    plan.plan_id = plan_identity(project, &plan, &snapshot, review_input.as_ref())?;
     Ok(PreparedPlan {
         plan,
         snapshot,

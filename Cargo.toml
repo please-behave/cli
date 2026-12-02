@@ -19,7 +19,25 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+rustix = { version = "1", features = ["fs", "process", "pty", "termios"] }
 
 [dev-dependencies]
 jsonschema = { version = "=0.63.1", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+dead_code = "allow" # Every integration test crate compiles tests/support and uses only part of it.
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+allow_attributes = "deny"
+undocumented_unsafe_blocks = "deny"
+missing_errors_doc = "allow" # Crates are not published; signatures and tests state the failures.
+missing_panics_doc = "allow" # Panics are denied by lint, so the remaining ones are invariants.

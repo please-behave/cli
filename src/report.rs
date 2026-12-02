@@ -8,6 +8,12 @@ pub use crate::limits::MAX_SUMMARY_CHARS;
 /// Adapter-reported counters summed across review invocations. A counter is
 /// `None` when any invocation did not report it as a positive number.
 /// Cache and reasoning counters are subsets, never added to the total again.
+/// Whole milliseconds of `elapsed`, saturating instead of truncating.
+#[must_use]
+pub fn milliseconds(elapsed: std::time::Duration) -> u64 {
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TokenUsage {
@@ -18,9 +24,11 @@ pub struct TokenUsage {
     pub cache_write_input_tokens: Option<u64>,
 }
 impl TokenUsage {
+    #[must_use]
     pub fn total(self) -> Option<u64> {
         self.input_tokens?.checked_add(self.output_tokens?)
     }
+    #[must_use]
     pub fn is_unavailable(self) -> bool {
         self.input_tokens.is_none()
             && self.cached_input_tokens.is_none()
@@ -40,6 +48,7 @@ pub enum Status {
     Cancelled,
 }
 impl Status {
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Pass => "PASS",
@@ -49,6 +58,7 @@ impl Status {
             Self::Cancelled => "CANCELLED",
         }
     }
+    #[must_use]
     pub fn exit_code(self) -> i32 {
         match self {
             Self::Pass => 0,
@@ -73,7 +83,7 @@ pub struct Item {
     pub kind: String,
     pub status: Status,
     pub blocking: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub configuration_error: bool,
     /// Immediate failed prerequisite; its originating outcome determines enforcement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,10 +101,8 @@ pub struct Item {
     pub stdout: Option<Capture>,
     pub stderr: Option<Capture>,
 }
-fn is_false(value: &bool) -> bool {
-    !value
-}
 impl Item {
+    #[must_use]
     pub fn simple(id: &str, kind: &str, status: Status, reason: String) -> Self {
         Self {
             id: id.into(),
@@ -149,11 +157,13 @@ pub(crate) fn prevents_success(item: &Item) -> bool {
     }
 }
 
+#[must_use]
 pub fn overall(items: &[Item]) -> Status {
     overall_of(items, false)
 }
 
 /// Overall status; a checks-only run is decided by its checks, as its reviews are `NOT_RUN` by request.
+#[must_use]
 pub fn overall_of(items: &[Item], checks_only: bool) -> Status {
     let items: Vec<&Item> = items
         .iter()
@@ -259,22 +269,7 @@ pub fn read(root: &Path) -> Result<Report> {
     read_number(root, number)
 }
 
-/// Read the saved report with the given history number.
-pub fn read_number(root: &Path, number: u64) -> Result<Report> {
-    let path = crate::config::inside(
-        root,
-        &crate::config::path(format!("reports/{}", file_name(number))),
-    )
-    .with_context(|| format!("no saved report {number}"))?;
-    let mut report: Report = serde_json::from_str(&crate::config::read_bounded(
-        &path,
-        crate::limits::MAX_REPORT_BYTES,
-    )?)?;
-    report.number = number;
-    ensure!(
-        report.schema_version == REPORT_SCHEMA_VERSION,
-        "unsupported report schema; rerun please run"
-    );
+fn validate_plan_header(report: &Report) -> Result<()> {
     let plan = &report.plan;
     ensure!(
         plan.plan_schema_version == crate::planner::PLAN_SCHEMA_VERSION
@@ -290,6 +285,10 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
             && plan.input.complete == report.snapshot.complete,
         "inconsistent report plan/input"
     );
+    Ok(())
+}
+
+fn validate_plan_rules(plan: &crate::planner::Plan) -> Result<()> {
     let mut sets = std::collections::BTreeSet::new();
     for set in &plan.bound_rule_sets {
         set.validate()?;
@@ -317,6 +316,11 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
             metadata.validate()?;
         }
     }
+    Ok(())
+}
+
+fn validate_rule_coverage(report: &Report) -> Result<()> {
+    let plan = &report.plan;
     let expected: std::collections::BTreeSet<_> =
         plan.scheduled.iter().map(|r| (&r.id, &r.kind)).collect();
     let actual: std::collections::BTreeSet<_> = report
@@ -356,6 +360,11 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
             || (item.kind == "review" && item.status == Status::Error)),
         "inconsistent review configuration error"
     );
+    Ok(())
+}
+
+fn validate_result_items(report: &Report) -> Result<()> {
+    let plan = &report.plan;
     for item in &report.results {
         ensure!(
             item.kind != "integrity" || item.rule_metadata.is_none(),
@@ -409,6 +418,10 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
             }
         }
     }
+    Ok(())
+}
+
+fn validate_required_rules(plan: &crate::planner::Plan) -> Result<()> {
     let required: std::collections::BTreeSet<_> = plan.required_ids.iter().collect();
     ensure!(
         required.len() == plan.required_ids.len()
@@ -439,6 +452,31 @@ pub fn read_number(root: &Path, number: u64) -> Result<Report> {
                     && base.bytes().all(|b| b.is_ascii_hexdigit())),
         "inconsistent required rules"
     );
+    Ok(())
+}
+
+/// Read the saved report with the given history number.
+pub fn read_number(root: &Path, number: u64) -> Result<Report> {
+    let path = crate::config::inside(
+        root,
+        &crate::config::path(format!("reports/{}", file_name(number))),
+    )
+    .with_context(|| format!("no saved report {number}"))?;
+    let mut report: Report = serde_json::from_str(&crate::config::read_bounded(
+        &path,
+        crate::limits::MAX_REPORT_BYTES,
+    )?)?;
+    report.number = number;
+    ensure!(
+        report.schema_version == REPORT_SCHEMA_VERSION,
+        "unsupported report schema; rerun please run"
+    );
+    validate_plan_header(&report)?;
+    validate_plan_rules(&report.plan)?;
+    validate_rule_coverage(&report)?;
+    validate_result_items(&report)?;
+    validate_required_rules(&report.plan)?;
+    let plan = &report.plan;
     ensure!(
         report.overall != Status::Pass || (plan.executable() && plan.input.complete),
         "blocked/incomplete plan cannot pass"

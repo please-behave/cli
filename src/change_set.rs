@@ -39,6 +39,7 @@ pub struct ChangeSet {
     pub files: Vec<Change>,
 }
 impl ChangeSet {
+    #[must_use]
     pub fn base(&self) -> Option<&str> {
         match &self.source {
             Source::Base(commit) => Some(commit),
@@ -46,6 +47,7 @@ impl ChangeSet {
         }
     }
     /// A change set without files, for callers that never select by changes.
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             source: Source::Staged,
@@ -256,16 +258,15 @@ fn unpushed(root: &Path, tip: &str, remote: Option<&str>) -> Result<Option<(Stri
         return Ok(None);
     };
     let parent = format!("{oldest}^");
-    let base = match run(root, &["rev-parse", "--verify", "-q", &parent]) {
-        Ok(parent) => parent.trim().to_owned(),
-        Err(_) => {
-            let output = crate::process::run(
-                git(root).args(["hash-object", "-t", "tree", "--stdin"]),
-                Duration::from_secs(10),
-            )?;
-            ensure!(output.status.success(), "cannot resolve the empty tree");
-            output.stdout.text.trim().to_owned()
-        }
+    let base = if let Ok(parent) = run(root, &["rev-parse", "--verify", "-q", &parent]) {
+        parent.trim().to_owned()
+    } else {
+        let output = crate::process::run(
+            git(root).args(["hash-object", "-t", "tree", "--stdin"]),
+            Duration::from_secs(10),
+        )?;
+        ensure!(output.status.success(), "cannot resolve the empty tree");
+        output.stdout.text.trim().to_owned()
     };
     Ok(Some((base, tip.to_owned())))
 }

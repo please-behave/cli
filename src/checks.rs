@@ -7,10 +7,12 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+#[must_use]
 pub fn execute(project: &Project, check: &Check) -> Item {
     execute_with_context(project, check, None)
 }
 
+#[must_use]
 pub fn execute_with_context(
     project: &Project,
     check: &Check,
@@ -53,7 +55,7 @@ pub(crate) fn execute_cancellable(
         Ok(prepared) => prepared,
         Err(error) => {
             item.reason = format!("{error:#}");
-            item.duration_ms = start.elapsed().as_millis() as u64;
+            item.duration_ms = crate::report::milliseconds(start.elapsed());
             return item;
         }
     };
@@ -84,12 +86,11 @@ pub(crate) fn execute_cancellable(
                 "Check terminated by signal; execution could not complete".into()
             } else if let Some(code) = output.status.code().filter(|code| !matches!(code, 0 | 1)) {
                 format!("Check exited with status {code}; only 0 (PASS) and 1 (FAIL) are verdicts")
+            } else if output.status.success() {
+                String::new()
             } else {
-                if output.status.success() {
-                    String::new()
-                } else {
-                    "Check reported a violation; inspect captured output with please status --details".into()
-                }
+                "Check reported a violation; inspect captured output with please status --details"
+                    .into()
             };
             item.exit_code = output.status.code();
             item.stdout = Some(output.stdout);
@@ -97,7 +98,7 @@ pub(crate) fn execute_cancellable(
         }
         Err(error) => item.reason = format!("{error:#}"),
     }
-    item.duration_ms = start.elapsed().as_millis() as u64;
+    item.duration_ms = crate::report::milliseconds(start.elapsed());
     item
 }
 
@@ -109,34 +110,24 @@ pub(crate) enum Event<'a> {
     Tick,
 }
 
-pub(crate) fn schedule(
-    checks: &[&Check],
-    max_parallel: std::num::NonZeroUsize,
-    fail_fast: bool,
-    cancellation: Option<&process::Cancellation>,
-    history: &crate::scheduling::History,
-    execute: impl Fn(&Check) -> Item + Sync,
-    progress: &mut dyn FnMut(Event<'_>),
-) -> Vec<Item> {
-    use std::{
-        collections::{BTreeMap, BTreeSet},
-        sync::mpsc,
-        thread,
-    };
-    // Notify even during unwinding. The coordinator joins every worker, so a
-    // panic becomes a per-check ERROR rather than propagating out of the scope.
-    struct Done(mpsc::Sender<usize>, usize);
-    impl Drop for Done {
-        fn drop(&mut self) {
-            let _ = self.0.send(self.1);
-        }
+/// Notify even during unwinding. The coordinator joins every worker, so a
+/// panic becomes a per-check ERROR rather than propagating out of the scope.
+struct Done(std::sync::mpsc::Sender<usize>, usize);
+
+impl Drop for Done {
+    fn drop(&mut self) {
+        let _ = self.0.send(self.1);
     }
-    let error = |index: usize, reason: String, elapsed: Duration| {
-        let mut item = Item::simple(&checks[index].id, "check", Status::Error, reason);
-        item.duration_ms = elapsed.as_millis() as u64;
-        item
-    };
-    let identities: BTreeMap<_, _> = checks
+}
+
+struct DispatchPlan {
+    dependencies: Vec<Vec<usize>>,
+    order: Vec<usize>,
+    fast_order: Vec<usize>,
+}
+
+fn dispatch_plan(checks: &[&Check], history: &crate::scheduling::History) -> DispatchPlan {
+    let identities: std::collections::BTreeMap<_, _> = checks
         .iter()
         .enumerate()
         .map(|(i, c)| (c.id.as_str(), i))
@@ -154,7 +145,7 @@ pub(crate) fn schedule(
         .iter()
         .map(|c| history.estimate("check", &c.id))
         .collect();
-    let priorities = crate::scheduling::priorities(&dependencies, estimates.clone());
+    let priorities = crate::scheduling::priorities(&dependencies, &estimates);
     let mut order: Vec<_> = (0..checks.len()).collect();
     order.sort_by(|&a, &b| {
         priorities[b]
@@ -167,6 +158,90 @@ pub(crate) fn schedule(
             .cmp(&estimates[b])
             .then_with(|| checks[a].id.cmp(&checks[b].id))
     });
+    DispatchPlan {
+        dependencies,
+        order,
+        fast_order,
+    }
+}
+
+fn error_item(check: &Check, reason: String, elapsed: Duration) -> Item {
+    let mut item = Item::simple(&check.id, "check", Status::Error, reason);
+    item.duration_ms = crate::report::milliseconds(elapsed);
+    item
+}
+
+fn first_blocked(
+    pending: &std::collections::BTreeSet<usize>,
+    dependencies: &[Vec<usize>],
+    results: &[Option<Item>],
+) -> Option<(usize, usize, Status)> {
+    pending.iter().find_map(|&index| {
+        dependencies[index].iter().find_map(|&dependency| {
+            results[dependency]
+                .as_ref()
+                .filter(|item| item.status != Status::Pass)
+                .map(|item| (index, dependency, item.status))
+        })
+    })
+}
+
+fn announce_resource_waiters<'a>(
+    checks: &[&'a Check],
+    pending: &std::collections::BTreeSet<usize>,
+    resources: &std::collections::BTreeSet<&'a str>,
+    waiting: &mut std::collections::BTreeSet<usize>,
+    progress: &mut dyn FnMut(Event<'_>),
+) {
+    for &index in pending {
+        let resource = checks[index]
+            .resource
+            .as_deref()
+            .filter(|r| resources.contains(r));
+        if resource.is_some() && waiting.insert(index) {
+            progress(Event::Queued(index, resource));
+        } else if resource.is_none() && waiting.remove(&index) {
+            progress(Event::Queued(index, None));
+        }
+    }
+}
+
+fn stop_on_failure(
+    stopped: &mut bool,
+    fail_fast: bool,
+    item: &Item,
+    cancellation: Option<&process::Cancellation>,
+) {
+    *stopped |= fail_fast && crate::report::prevents_success(item);
+    if *stopped {
+        if let Some(cancellation) = cancellation {
+            cancellation.request();
+        }
+    }
+}
+
+pub(crate) fn schedule(
+    checks: &[&Check],
+    max_parallel: std::num::NonZeroUsize,
+    fail_fast: bool,
+    cancellation: Option<&process::Cancellation>,
+    history: &crate::scheduling::History,
+    execute: impl Fn(&Check) -> Item + Sync,
+    progress: &mut dyn FnMut(Event<'_>),
+) -> Vec<Item> {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        sync::mpsc,
+        thread,
+    };
+    let error = |index: usize, reason: String, elapsed: Duration| {
+        error_item(checks[index], reason, elapsed)
+    };
+    let DispatchPlan {
+        dependencies,
+        order,
+        fast_order,
+    } = dispatch_plan(checks, history);
     let fast_lane = fail_fast && max_parallel.get() >= 2;
     thread::scope(|scope| {
         // Keep the lane attached to its worker until completion, independently
@@ -186,14 +261,7 @@ pub(crate) fn schedule(
             // Propagate known prerequisite outcomes before fail-fast marks unrelated
             // pending work. A dependency skip inherits the originating outcome.
             loop {
-                let blocked = pending.iter().find_map(|&index| {
-                    dependencies[index].iter().find_map(|&dependency| {
-                        results[dependency]
-                            .as_ref()
-                            .filter(|item| item.status != Status::Pass)
-                            .map(|item| (index, dependency, item.status))
-                    })
-                });
+                let blocked = first_blocked(&pending, &dependencies, &results);
                 let Some((index, dependency, status)) = blocked else {
                     break;
                 };
@@ -271,28 +339,13 @@ pub(crate) fn schedule(
                             format!("Cannot start check worker: {cause}"),
                             started.elapsed(),
                         );
-                        stopped |= fail_fast && crate::report::prevents_success(&item);
-                        if stopped {
-                            if let Some(cancellation) = cancellation {
-                                cancellation.request();
-                            }
-                        }
+                        stop_on_failure(&mut stopped, fail_fast, &item, cancellation);
                         progress(Event::Finished(index, &item));
                         results[index] = Some(item);
                     }
                 }
             }
-            for &index in &pending {
-                let resource = checks[index]
-                    .resource
-                    .as_deref()
-                    .filter(|r| resources.contains(r));
-                if resource.is_some() && waiting.insert(index) {
-                    progress(Event::Queued(index, resource));
-                } else if resource.is_none() && waiting.remove(&index) {
-                    progress(Event::Queued(index, None));
-                }
-            }
+            announce_resource_waiters(checks, &pending, &resources, &mut waiting, progress);
             if running.is_empty() {
                 continue;
             }
@@ -315,12 +368,7 @@ pub(crate) fn schedule(
                     if let Some(resource) = &checks[index].resource {
                         resources.remove(resource.as_str());
                     }
-                    stopped |= fail_fast && crate::report::prevents_success(&item);
-                    if stopped {
-                        if let Some(cancellation) = cancellation {
-                            cancellation.request();
-                        }
-                    }
+                    stop_on_failure(&mut stopped, fail_fast, &item, cancellation);
                     progress(Event::Finished(index, &item));
                     results[index] = Some(item);
                 }
@@ -400,7 +448,7 @@ mod tests {
                 starts.recv_timeout(Duration::from_secs(5)).unwrap(),
                 starts.recv_timeout(Duration::from_secs(5)).unwrap(),
             ];
-            first.sort();
+            first.sort_unstable();
             assert_eq!(first, [0, 2]); // b cannot consume c's execution slot.
             assert!(starts.try_recv().is_err());
             releases[2].send(()).unwrap();
@@ -457,7 +505,7 @@ mod tests {
                 starts.recv_timeout(Duration::from_secs(5)).unwrap(),
                 starts.recv_timeout(Duration::from_secs(5)).unwrap(),
             ];
-            first.sort();
+            first.sort_unstable();
             assert_eq!(first, [2, 3]);
             releases[3].send(()).unwrap();
             assert_eq!(starts.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
@@ -591,7 +639,7 @@ mod tests {
             ];
             let checks: Vec<_> = checks.iter().collect();
             let (started, starts) = mpsc::channel();
-            let (finished, finishes) = mpsc::channel();
+            let (done, finishes) = mpsc::channel();
             let channels: Vec<_> = (0..2).map(|_| mpsc::channel()).collect();
             let releases: Vec<_> = channels.iter().map(|(s, _)| s.clone()).collect();
             let waits: Vec<_> = channels.into_iter().map(|(_, r)| Mutex::new(r)).collect();
@@ -624,7 +672,7 @@ mod tests {
                         },
                         &mut |event| {
                             if let Event::Finished(index, _) = event {
-                                finished.send(index).unwrap();
+                                done.send(index).unwrap();
                             }
                         },
                     )
@@ -633,7 +681,7 @@ mod tests {
                     starts.recv_timeout(Duration::from_secs(5)).unwrap(),
                     starts.recv_timeout(Duration::from_secs(5)).unwrap(),
                 ];
-                first.sort();
+                first.sort_unstable();
                 assert_eq!(first, [0, 1]);
                 releases[0].send(()).unwrap();
                 assert_eq!(finishes.recv_timeout(Duration::from_secs(5)).unwrap(), 0);

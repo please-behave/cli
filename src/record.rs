@@ -56,18 +56,15 @@ pub fn release(
     );
     git_snapshot::require_root(root)?;
     let head;
-    let commit = match commit {
-        Some(commit) => {
-            ensure!(
-                is_full_object_id(commit),
-                "--commit must be a full Git object ID (40 or 64 hexadecimal characters)"
-            );
-            commit
-        }
-        None => {
-            head = head_commit(root)?;
-            &head
-        }
+    let commit = if let Some(commit) = commit {
+        ensure!(
+            is_full_object_id(commit),
+            "--commit must be a full Git object ID (40 or 64 hexadecimal characters)"
+        );
+        commit
+    } else {
+        head = head_commit(root)?;
+        &head
     };
     let settings = gateway::settings(root)?;
     let repository = gateway::repository(root, &settings)?;

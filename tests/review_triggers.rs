@@ -80,7 +80,7 @@ fn invoke(root: &Path, base: Option<&str>, preview: bool) -> Output {
 }
 fn plan(root: &Path, base: Option<&str>) -> Plan {
     let out = invoke(root, base, true);
-    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out))
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"))
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn preview_and_execution_agree_and_nonmatches_need_no_adapter_or_context() {
     assert!(preview.executable(), "{:?}", preview.blocking_reasons);
     assert_eq!(preview.omitted[0].reason, "trigger_not_matched");
     assert!(preview.scheduled.is_empty());
-    assert!(preview.required_ids.is_empty());
+    assert_eq!(preview.required_ids, [] as [std::string::String; 0]);
     assert_eq!(preview.planned_model_calls, 0);
     assert!(preview.context.sections.is_empty());
     assert!(invoke(root.path(), Some("HEAD"), false).status.success());

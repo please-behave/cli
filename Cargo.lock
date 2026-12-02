@@ -759,7 +759,7 @@ dependencies = [
  "chrono",
  "clap",
  "jsonschema",
- "libc",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

@@ -1,7 +1,20 @@
 //! Shared immutable checkouts and bounded host-Git operations.
 use super::hash;
-use crate::{config, limits::*, process};
+use crate::{
+    config,
+    limits::{
+        EXTERNAL_FETCH_TIMEOUT_SECONDS, EXTERNAL_GIT_TIMEOUT_SECONDS,
+        EXTERNAL_LOCK_TIMEOUT_SECONDS, MAX_EXTERNAL_CACHE_DEPTH, MAX_METADATA_BYTES,
+        MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILE_BYTES, MAX_SNAPSHOT_FILES,
+    },
+    process,
+};
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(unix)]
+use rustix::{
+    fs::{FlockOperation, OFlags, flock},
+    io::Errno,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -77,29 +90,26 @@ impl Lock {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW).mode(0o600);
+            options
+                .custom_flags(i32::try_from(OFlags::NOFOLLOW.bits())?)
+                .mode(0o600);
         }
         let file = options
             .open(path)
             .context("cannot open external cache lock")?;
         #[cfg(unix)]
         {
-            use std::os::fd::AsRawFd;
+            let operation = if write {
+                FlockOperation::NonBlockingLockExclusive
+            } else {
+                FlockOperation::NonBlockingLockShared
+            };
             let start = Instant::now();
-            loop {
-                if unsafe {
-                    libc::flock(
-                        file.as_raw_fd(),
-                        (if write { libc::LOCK_EX } else { libc::LOCK_SH }) | libc::LOCK_NB,
-                    )
-                } == 0
-                {
-                    break;
-                }
-                let error = std::io::Error::last_os_error();
+            while let Err(error) = flock(&file, operation) {
                 ensure!(
-                    error.kind() == std::io::ErrorKind::WouldBlock,
-                    "external cache lock failed: {error}"
+                    error == Errno::WOULDBLOCK,
+                    "external cache lock failed: {}",
+                    std::io::Error::from(error)
                 );
                 ensure!(
                     start.elapsed() < Duration::from_secs(EXTERNAL_LOCK_TIMEOUT_SECONDS),
@@ -116,12 +126,7 @@ impl Lock {
 impl Drop for Lock {
     fn drop(&mut self) {
         #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            unsafe {
-                libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
-            }
-        }
+        let _ = flock(&self.0, FlockOperation::Unlock);
     }
 }
 
@@ -336,7 +341,7 @@ fn digest(root: &Path) -> Result<String> {
             "cached repository nesting exceeds {MAX_EXTERNAL_CACHE_DEPTH}"
         );
         let mut entries = fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             *files += 1;
             ensure!(

@@ -1,10 +1,13 @@
 //! One-time project initialization: scaffolds `.please/` and never touches an existing one.
 use crate::{
-    config::{self, Config, RuleDefinition, source_path},
-    limits::*,
+    config::{
+        self, Config, ContextSettings, Execution, ExecutionPoints, ReportSettings, RuleDefinition,
+        source_path,
+    },
+    limits::MAX_DISPLAY_FILES,
 };
 use anyhow::{Result, ensure};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 /// Initialize configuration only when the configuration directory is absent.
 pub fn init(root: &Path) -> Result<usize> {
@@ -42,10 +45,10 @@ pub fn init(root: &Path) -> Result<usize> {
     let config = Config {
         project: project.into_owned(),
         max_display_files: MAX_DISPLAY_FILES,
-        execution: Default::default(),
-        context: Default::default(),
-        report: Default::default(),
-        execution_points: Default::default(),
+        execution: Execution::default(),
+        context: ContextSettings::default(),
+        report: ReportSettings::default(),
+        execution_points: ExecutionPoints::default(),
         publish: None,
         targets: vec![],
         imports: vec![],
@@ -76,7 +79,7 @@ pub fn init(root: &Path) -> Result<usize> {
             enabled,
             blocking: None,
             run_at: vec!["pre-push".into()],
-            parameters: Default::default(),
+            parameters: BTreeMap::default(),
             check: Some(crate::config::CheckDefinition {
                 resource: None,
                 command: crate::check_command::Command::new(&format!(
@@ -96,10 +99,10 @@ pub fn init(root: &Path) -> Result<usize> {
         enabled: false,
         blocking: Some(true),
         run_at: vec!["pre-push".into()],
-        parameters: Default::default(),
+        parameters: BTreeMap::default(),
         check: None,
         review: Some(crate::config::ReviewDefinition {
-            parameters: Default::default(),
+            parameters: BTreeMap::default(),
             include_content: true,
             include_change_set: false,
             trigger: None,
@@ -134,7 +137,7 @@ pub fn init(root: &Path) -> Result<usize> {
             Ok(mut file) => {
                 file.write_all(text.as_bytes())?;
                 #[cfg(unix)]
-                if relative.ends_with(".sh") {
+                if Path::new(&relative).extension().is_some_and(|e| e == "sh") {
                     use std::os::unix::fs::PermissionsExt;
                     file.set_permissions(fs::Permissions::from_mode(0o755))?;
                 }

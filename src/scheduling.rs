@@ -52,7 +52,7 @@ impl History {
                 .or_default()
                 .entry(item.id.clone())
                 .and_modify(|old| {
-                    *old = (*old / 2 + sample / 2 + (*old % 2 + sample % 2) / 2).max(1);
+                    *old = (*old / 2 + sample / 2 + u64::midpoint(*old % 2, sample % 2)).max(1);
                 })
                 .or_insert(sample);
         }
@@ -77,7 +77,8 @@ impl History {
                 bytes.len() as u64 <= MAX_CACHE_BYTES,
                 "scheduling history exceeds cache limit"
             );
-            let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+            let mut file =
+                tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
             file.write_all(&bytes)?;
             file.persist(path)?;
             Ok(())
@@ -106,7 +107,7 @@ fn cache_path(root: &Path) -> Option<PathBuf> {
 
 /// Reverse topological propagation: own estimate plus the longest dependent tail.
 /// Dependencies have already been validated by the planner.
-pub(crate) fn priorities(dependencies: &[Vec<usize>], estimates: Vec<u64>) -> Vec<u64> {
+pub(crate) fn priorities(dependencies: &[Vec<usize>], estimates: &[u64]) -> Vec<u64> {
     let mut remaining = vec![0; dependencies.len()];
     for deps in dependencies {
         for &dependency in deps {
@@ -118,7 +119,7 @@ pub(crate) fn priorities(dependencies: &[Vec<usize>], estimates: Vec<u64>) -> Ve
         .enumerate()
         .filter_map(|(i, &n)| (n == 0).then_some(i))
         .collect();
-    let mut priority = estimates.clone();
+    let mut priority = estimates.to_vec();
     while let Some(index) = ready.pop() {
         for &dependency in &dependencies[index] {
             priority[dependency] =
@@ -138,11 +139,11 @@ mod tests {
     #[test]
     fn longest_path_uses_maximum_tail_and_saturates() {
         assert_eq!(
-            priorities(&[vec![], vec![0], vec![0], vec![1, 2]], vec![1, 3, 7, 2]),
+            priorities(&[vec![], vec![0], vec![0], vec![1, 2]], &[1, 3, 7, 2]),
             [10, 5, 9, 2]
         );
         assert_eq!(
-            priorities(&[vec![], vec![0]], vec![u64::MAX, 1]),
+            priorities(&[vec![], vec![0]], &[u64::MAX, 1]),
             [u64::MAX, 1]
         );
     }

@@ -4,6 +4,7 @@ use please::{
     config, external, planner,
     report::Status,
 };
+use std::fmt::Write as _;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -127,7 +128,7 @@ fn definitions(root: &Path, path: &str, script: &str) {
     );
 }
 struct Fixture {
-    _directory: TempDir,
+    directory: TempDir,
     root: PathBuf,
     remote: PathBuf,
     cache: PathBuf,
@@ -146,7 +147,6 @@ impl Fixture {
         git(&remote, &["init", "--quiet", "--initial-branch=main"]);
         please::init::init(&root).unwrap();
         support::commit_all(&root);
-        support::use_head_as_change_base();
         support::configure_adapter(&root);
         write(
             &root,
@@ -161,7 +161,7 @@ custom = []
         definitions(&remote, "software", "git --version");
         commit(&remote);
         Self {
-            _directory: directory,
+            directory,
             root,
             remote,
             cache,
@@ -179,8 +179,9 @@ custom = []
 "#;
         let mut text = base.to_owned();
         for (path, reference) in selections {
-            text += &format!(
-                "\n[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}\n",
+            _ = writeln!(
+                text,
+                "\n[[imports]]\ngit = {:?}\npath = {path:?}\nref = {reference:?}",
                 self.remote.to_str().unwrap()
             );
         }
@@ -705,12 +706,12 @@ fn concurrent_refreshes_publish_complete_state_and_share_checkout() {
 fn retrieval_never_executes_rules_or_remote_hooks_and_errors_hide_credentials() {
     // @verifies REQ-0200: credential-bearing import URLs fail without echoing their secret.
     // @verifies REQ-0204: synchronization executes neither imported rule scripts nor source Git hooks.
+    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     definitions(&f.remote, "repository", "sh -c 'touch SHOULD_NOT_EXIST'");
     commit(&f.remote);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let hook = f.remote.join(".git/hooks/post-checkout");
         fs::write(
             &hook,
@@ -867,7 +868,7 @@ fn cli(f: &Fixture, args: &[&str]) -> std::process::Output {
 }
 
 #[cfg(unix)]
-fn assert_sync_error(output: std::process::Output, expected: &str) {
+fn assert_sync_error(output: &std::process::Output, expected: &str) {
     assert_eq!(output.status.code(), Some(2));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
     assert!(diagnostic.contains(expected), "{diagnostic}");
@@ -881,7 +882,7 @@ fn import_count_limit_fails_synchronization() {
     let f = Fixture::new();
     f.imports(&vec![("repository", "main"); please::limits::MAX_RULES + 1]);
     assert_sync_error(
-        cli(&f, &["sync", "--yes"]),
+        &cli(&f, &["sync", "--yes"]),
         "at most 256 external Rule Set and adapter imports",
     );
     assert!(!f.root.join(".git/please/external-rule-sets.json").exists());
@@ -912,7 +913,7 @@ fn expanded_repository_size_limits_fail_synchronization() {
         } else {
             "cached file exceeds 8388608 bytes"
         };
-        assert_sync_error(cli(&f, &["sync", "--yes"]), expected);
+        assert_sync_error(&cli(&f, &["sync", "--yes"]), expected);
         assert_eq!(f.state(), previous);
     }
 }
@@ -965,8 +966,8 @@ impl Drop for BlockedSync {
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(pid) = self.git_pid {
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
+            if let Some(group) = rustix::process::Pid::from_raw(pid) {
+                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
             }
         }
     }
@@ -1000,6 +1001,7 @@ fn wait_for_git(command: &mut std::process::Command, bin: &Path) -> BlockedSync 
 
 #[cfg(unix)]
 fn retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
+    use std::io::Read;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     let (bin, mut command) = blocked_git(&f, operation);
@@ -1015,7 +1017,6 @@ fn retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    use std::io::Read;
     let mut stderr = Vec::new();
     process
         .child
@@ -1060,12 +1061,8 @@ fn local_git_deadline_fails_synchronization() {
 
 #[cfg(unix)]
 fn locked_file(path: &Path) -> fs::File {
-    use std::os::fd::AsRawFd;
     let file = fs::File::open(path).unwrap();
-    assert_eq!(
-        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
     file
 }
 
@@ -1119,7 +1116,6 @@ fn bounded_state_and_shared_cache_lock_waits_fail_synchronization() {
 #[test]
 fn killed_sync_releases_project_and_shared_cache_locks() {
     // @verifies REQ-0230: SIGKILL bypasses destructors while both actual import locks are held.
-    use std::os::fd::AsRawFd;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     let (bin, mut command) = blocked_git(&f, "clone");
@@ -1137,12 +1133,8 @@ fn killed_sync_releases_project_and_shared_cache_locks() {
     for path in &paths {
         let file = fs::File::open(path).unwrap();
         assert_eq!(
-            unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            -1
-        );
-        assert_eq!(
-            std::io::Error::last_os_error().kind(),
-            std::io::ErrorKind::WouldBlock
+            rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive),
+            Err(rustix::io::Errno::WOULDBLOCK)
         );
     }
     drop(process);
@@ -1171,11 +1163,9 @@ fn cli_refresh_cached_plan_and_offline_hook_keep_existing_lifecycle() {
     let diagnostic: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
     assert_eq!(diagnostic["plan_schema_version"], 1);
     assert_eq!(diagnostic["status"], "blocked");
-    assert!(
-        !diagnostic["blocking_reasons"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+    assert_ne!(
+        diagnostic["blocking_reasons"].as_array().unwrap(),
+        &Vec::<serde_json::Value>::new()
     );
     assert!(
         !f.root.join(".git/please").exists(),
@@ -1628,8 +1618,9 @@ fn mapped_imports(f: &Fixture, mappings: &[(&str, &str)], custom: &[&str]) {
     let mut text = format!("project = 'My_App'\n[execution_points]\ncustom = {custom:?}\n");
     support::trust(&f.remote);
     for (path, mapping) in mappings {
-        text += &format!(
-            "[[imports]]\ngit = {:?}\npath = {path:?}\nref = 'main'\n{mapping}\n",
+        _ = writeln!(
+            text,
+            "[[imports]]\ngit = {:?}\npath = {path:?}\nref = 'main'\n{mapping}",
             f.remote.to_str().unwrap()
         );
     }
@@ -2040,6 +2031,16 @@ fn explicit_points_execute_imported_rules_offline_with_missing_and_outdated_hook
 fn import_parameters_preserve_bindings_mappings_resources_and_reference_deduplication() {
     // @verifies REQ-0164: the project supplies independent parameter values for each import binding.
     // @verifies REQ-0145: duplicate imported references execute one check and one review per binding.
+    struct ParameterReview;
+    impl Adapter for ParameterReview {
+        fn review(&self, request: &Request<'_>) -> anyhow::Result<String> {
+            let label = &request.parameters["label"];
+            let path = &request.parameters["scopes_file"];
+            assert!(Path::new(path).starts_with(&request.project.root));
+            assert_eq!(fs::read_to_string(path).unwrap().trim(), label);
+            Ok(serde_json::json!({"reviews":request.reviews.iter().map(|r| serde_json::json!({"id":r.id, "status":"PASS", "reason":"Scope file inspected", "findings":[{"message":"Scopes available", "path":format!("{label}/scopes.txt"), "line":1}]})).collect::<Vec<_>>()}).to_string())
+        }
+    }
     let f = Fixture::new();
     write(
         &f.remote,
@@ -2120,16 +2121,6 @@ printf '%s:%s\n' "$3" "$2"
         1
     );
     fs::rename(&f.remote, f.remote.with_extension("offline")).unwrap();
-    struct ParameterReview;
-    impl Adapter for ParameterReview {
-        fn review(&self, request: &Request<'_>) -> anyhow::Result<String> {
-            let label = &request.parameters["label"];
-            let path = &request.parameters["scopes_file"];
-            assert!(Path::new(path).starts_with(&request.project.root));
-            assert_eq!(fs::read_to_string(path).unwrap().trim(), label);
-            Ok(serde_json::json!({"reviews":request.reviews.iter().map(|r| serde_json::json!({"id":r.id, "status":"PASS", "reason":"Scope file inspected", "findings":[{"message":"Scopes available", "path":format!("{label}/scopes.txt"), "line":1}]})).collect::<Vec<_>>()}).to_string())
-        }
-    }
     let report = please::verify_project_at(
         f.load(false).unwrap(),
         &ParameterReview,
@@ -2595,7 +2586,10 @@ fn shared_entrypoints_execute_each_rule_offline() {
         ("error", "2"),
         ("missing", "0"),
     ] {
-        configuration += &format!("\n[imports.rule_parameters.{id}]\ncode = '{code}'\n");
+        _ = writeln!(
+            configuration,
+            "\n[imports.rule_parameters.{id}]\ncode = '{code}'"
+        );
     }
     write(&f.root, ".please/config.toml", &configuration);
     let p = f.load(true).unwrap();
@@ -2958,6 +2952,84 @@ rules = [
     );
 }
 
+fn write_label_definitions(root: &Path, directory: &str, label: &str, value: &str, imported: bool) {
+    let adapter = if imported {
+        "imported-chosen"
+    } else {
+        "local-chosen"
+    };
+    write(
+        root,
+        &format!("{directory}/adapters/{adapter}.toml"),
+        "command = 'fake-adapter'\ntimeout_seconds = 17\n[parameters]\nmodel = 'synthetic-model'\n",
+    );
+    let parameter = if imported {
+        "required = true".to_owned()
+    } else {
+        format!("value = {value:?}")
+    };
+    for (kind, id, body) in [
+        (
+            "checks",
+            "z-check",
+            "[check]\ncommand = 'sh @rule/index.sh @param/label'\n",
+        ),
+        (
+            "reviews",
+            "a-review",
+            "[review]\nadapter = 'chosen'\nprompt = 'prompt.md'\n",
+        ),
+    ] {
+        write(
+            root,
+            &format!("{directory}/{kind}/{id}/rule.toml"),
+            &format!(
+                "id = {id:?}\nname = {label:?}\ndescription = 'Label fixture'\nrun_at = ['check']\n{body}[parameters.label]\ntype = 'string'\n{parameter}\n"
+            ).replace("adapter = 'chosen'", &format!("adapter = {adapter:?}")),
+        );
+    }
+    write(
+        root,
+        &format!("{directory}/checks/disabled/rule.toml"),
+        &format!(
+            "id = 'disabled'\nname = {label:?}\ndescription = 'Unselected label fixture'\nenabled = false\nrun_at = ['check']\n[check]\ncommand = 'exit 1'\n"
+        ),
+    );
+    write(
+        root,
+        &format!("{directory}/checks/z-check/index.sh"),
+        "printf '%s' \"$1\"\n",
+    );
+    write(
+        root,
+        &format!("{directory}/reviews/a-review/prompt.md"),
+        "Inspect evidence.\n",
+    );
+}
+
+struct Inspect(std::sync::Mutex<Vec<(String, String, String)>>);
+impl Adapter for Inspect {
+    fn review(&self, request: &Request<'_>) -> anyhow::Result<String> {
+        let review = request.reviews[0];
+        let expected = if review.id.starts_with("git:") {
+            "imported-value"
+        } else {
+            "local-value"
+        };
+        assert_eq!(request.parameters["label"], expected);
+        assert_eq!(
+            request.adapter_profile()?.parameters["model"],
+            "synthetic-model"
+        );
+        self.0.lock().unwrap().push((
+            review.id.clone(),
+            review.adapter.clone().unwrap(),
+            request.parameters["label"].clone(),
+        ));
+        Ok(serde_json::json!({"reviews":[{"id":review.id,"status":"PASS","reason":"Evidence inspected","findings":[{"message":"Evidence", "path":"evidence", "line":1}]}]}).to_string())
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn coordinated_display_renames_preserve_local_and_imported_execution() {
@@ -2972,62 +3044,8 @@ fn coordinated_display_renames_preserve_local_and_imported_execution() {
         "id = 'quality'\ndescription = 'Label fixture'\nrun_at = ['check']\nrules = ['repository/checks/z-check', 'repository/reviews/a-review', 'repository/checks/disabled']\n",
     );
     fs::remove_dir_all(f.remote.join("repository/checks/required-files")).unwrap();
-    let definitions = |root: &Path, directory: &str, label: &str, value: &str, imported: bool| {
-        let adapter = if imported {
-            "imported-chosen"
-        } else {
-            "local-chosen"
-        };
-        write(
-            root,
-            &format!("{directory}/adapters/{adapter}.toml"),
-            "command = 'fake-adapter'\ntimeout_seconds = 17\n[parameters]\nmodel = 'synthetic-model'\n",
-        );
-        let parameter = if imported {
-            "required = true".to_owned()
-        } else {
-            format!("value = {value:?}")
-        };
-        for (kind, id, body) in [
-            (
-                "checks",
-                "z-check",
-                "[check]\ncommand = 'sh @rule/index.sh @param/label'\n",
-            ),
-            (
-                "reviews",
-                "a-review",
-                "[review]\nadapter = 'chosen'\nprompt = 'prompt.md'\n",
-            ),
-        ] {
-            write(
-                root,
-                &format!("{directory}/{kind}/{id}/rule.toml"),
-                &format!(
-                    "id = {id:?}\nname = {label:?}\ndescription = 'Label fixture'\nrun_at = ['check']\n{body}[parameters.label]\ntype = 'string'\n{parameter}\n"
-                ).replace("adapter = 'chosen'", &format!("adapter = {adapter:?}")),
-            );
-        }
-        write(
-            root,
-            &format!("{directory}/checks/disabled/rule.toml"),
-            &format!(
-                "id = 'disabled'\nname = {label:?}\ndescription = 'Unselected label fixture'\nenabled = false\nrun_at = ['check']\n[check]\ncommand = 'exit 1'\n"
-            ),
-        );
-        write(
-            root,
-            &format!("{directory}/checks/z-check/index.sh"),
-            "printf '%s' \"$1\"\n",
-        );
-        write(
-            root,
-            &format!("{directory}/reviews/a-review/prompt.md"),
-            "Inspect evidence.\n",
-        );
-    };
-    definitions(&f.root, ".please", "Zulu local", "local-value", false);
-    definitions(
+    write_label_definitions(&f.root, ".please", "Zulu local", "local-value", false);
+    write_label_definitions(
         &f.remote,
         "repository",
         "Alpha imported",
@@ -3043,28 +3061,6 @@ fn coordinated_display_renames_preserve_local_and_imported_execution() {
         )],
         &[],
     );
-    struct Inspect(std::sync::Mutex<Vec<(String, String, String)>>);
-    impl Adapter for Inspect {
-        fn review(&self, request: &Request<'_>) -> anyhow::Result<String> {
-            let review = request.reviews[0];
-            let expected = if review.id.starts_with("git:") {
-                "imported-value"
-            } else {
-                "local-value"
-            };
-            assert_eq!(request.parameters["label"], expected);
-            assert_eq!(
-                request.adapter_profile()?.parameters["model"],
-                "synthetic-model"
-            );
-            self.0.lock().unwrap().push((
-                review.id.clone(),
-                review.adapter.clone().unwrap(),
-                request.parameters["label"].clone(),
-            ));
-            Ok(serde_json::json!({"reviews":[{"id":review.id,"status":"PASS","reason":"Evidence inspected","findings":[{"message":"Evidence", "path":"evidence", "line":1}]}]}).to_string())
-        }
-    }
     let run = || {
         let adapter = Inspect(std::sync::Mutex::new(Vec::new()));
         let report = please::verify_project_at(
@@ -3124,8 +3120,8 @@ fn coordinated_display_renames_preserve_local_and_imported_execution() {
     };
     let before = run();
     // Reverse the labels' lexical order and give checks/reviews colliding names.
-    definitions(&f.root, ".please", "Alpha renamed", "local-value", false);
-    definitions(
+    write_label_definitions(&f.root, ".please", "Alpha renamed", "local-value", false);
+    write_label_definitions(
         &f.remote,
         "repository",
         "Zulu renamed",
@@ -3160,7 +3156,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
     }
     f.imports(&[("repository", "consumer-0")]);
     commit(&f.root);
-    let linked = f._directory.path().join("linked");
+    let linked = f.directory.path().join("linked");
     git(
         &f.root,
         &[
@@ -3172,7 +3168,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
             linked.to_str().unwrap(),
         ],
     );
-    let other = f._directory.path().join("other");
+    let other = f.directory.path().join("other");
     git(
         &f.root,
         &[
@@ -3214,15 +3210,15 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
         .unwrap();
         sync(root);
         let loaded = external::load(root, false, Some(&cache)).unwrap();
-        assert!(
+        assert_eq!(
             loaded
                 .effective
                 .rules
                 .values()
                 .filter_map(|r| r.external.as_ref())
                 .map(|o| o.commit.as_str())
-                .collect::<Vec<_>>()
-                == [revisions[index].as_str()]
+                .collect::<Vec<_>>(),
+            [revisions[index].as_str()]
         );
     }
     let mut states: Vec<_> = state_paths.iter().map(|p| fs::read(p).unwrap()).collect();
@@ -3247,15 +3243,15 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
             }
         }
         let loaded = external::load(root, false, Some(&cache)).unwrap();
-        assert!(
+        assert_eq!(
             loaded
                 .effective
                 .rules
                 .values()
                 .filter_map(|r| r.external.as_ref())
                 .map(|o| o.commit.as_str())
-                .collect::<Vec<_>>()
-                == [revisions[3].as_str()]
+                .collect::<Vec<_>>(),
+            [revisions[3].as_str()]
         );
     }
 }
@@ -3264,10 +3260,8 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
 #[test]
 fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
     // @verifies REQ-0294: sync persists a moving import before terminal hook approval, even when declined.
-    use std::{
-        io::{Read, Write},
-        os::fd::FromRawFd,
-    };
+    use std::io::{Read, Write};
+    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
     assert!(cli(&f, &["sync", "--yes"]).status.success());
@@ -3278,23 +3272,8 @@ fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
     let hook = f.root.join(".git/hooks/pre-commit");
     let foreign = b"#!/bin/sh\n# Keep this user hook\n";
     fs::write(&hook, foreign).unwrap();
-    use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    let (mut master_fd, mut slave_fd) = (-1, -1);
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master_fd,
-                &mut slave_fd,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
-    let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
-    let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
+    let (mut master, slave) = support::open_pty(None);
     let mut child = support::command(env!("CARGO_BIN_EXE_please"))
         .current_dir(&f.root)
         .env("XDG_CACHE_HOME", &f.cache)

@@ -254,7 +254,10 @@ fn clean_workspace_reports_head_branch_and_message() {
     let (directory, context) = run_check(root.path());
     assert_eq!(context["workspace"]["clean"], true);
     for list in ["staged", "unstaged", "untracked", "conflicted"] {
-        assert!(context["workspace"][list].as_array().unwrap().is_empty());
+        assert_eq!(
+            context["workspace"][list].as_array().unwrap(),
+            &Vec::<serde_json::Value>::new()
+        );
     }
     assert_eq!(
         context["head"]["commit"],
@@ -458,7 +461,10 @@ fn push_updates_describe_create_update_delete_and_unpushed_heads() {
         (update["kind"].as_str(), update["is_head"].as_bool()),
         (Some("create"), Some(false))
     );
-    assert!(update["commits"].as_array().unwrap().is_empty());
+    assert_eq!(
+        update["commits"].as_array().unwrap(),
+        &Vec::<serde_json::Value>::new()
+    );
 
     ok(git(
         path,

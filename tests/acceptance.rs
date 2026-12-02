@@ -11,6 +11,7 @@ use please::{
     terminal,
 };
 #[cfg(unix)]
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use std::{
     cell::Cell,
@@ -82,7 +83,7 @@ impl Adapter for Mock {
 fn verdict(id: &str, status: &str) -> serde_json::Value {
     serde_json::json!({"id":id,"status":status,"reason":"Compared explicit expectations with evidence", "findings":[{"message":"Documented expectations inspected", "path":".please/README.md", "line":1}]})
 }
-fn mock(values: Vec<serde_json::Value>) -> Mock {
+fn mock(values: &[serde_json::Value]) -> Mock {
     Mock {
         calls: Cell::new(0),
         payload: serde_json::json!({"reviews":values}).to_string(),
@@ -223,7 +224,7 @@ fn json_plan_errors_use_current_schema_and_blocking_reasons() {
                 .collect();
             let human = cli(d.path(), &human_args);
             assert_eq!(human.status.code(), Some(code));
-            assert!(human.stderr.is_empty());
+            assert_eq!(human.stderr, [] as [u8; 0]);
             let text = String::from_utf8(human.stdout).unwrap();
             let text = text.strip_prefix(&version_line()).unwrap();
             assert_eq!(text, terminal::render_plan(&plan, false));
@@ -311,8 +312,14 @@ context = [{path = "evidence.md"}]
     );
     let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     support::assert_plan_contract(&plan);
-    assert!(!plan["context"]["sections"].as_array().unwrap().is_empty());
-    assert!(!plan["context"]["scopes"].as_array().unwrap().is_empty());
+    assert_ne!(
+        plan["context"]["sections"].as_array().unwrap(),
+        &Vec::<serde_json::Value>::new()
+    );
+    assert_ne!(
+        plan["context"]["scopes"].as_array().unwrap(),
+        &Vec::<serde_json::Value>::new()
+    );
     assert_eq!(plan["scheduled"][1]["adapter"], "quality");
     assert_eq!(plan["planned_model_calls"], 1);
     assert!(!d.path().join(".git/please/context").exists());
@@ -521,7 +528,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     let output = cli(root, &["init"]);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stdout, b"Initialized .please/ (9 files created).\n");
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
     for file in [
         "config.toml",
         "README.md",
@@ -554,7 +561,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     assert!(!path(root, "adapter.toml").exists());
     let output = cli(root, &["init"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         output.stderr,
         b"Please Behave: ERROR: Already initialized (.please/ exists).\n"
@@ -624,7 +631,7 @@ fn init_rejects_configuration_symlinks_without_writes() {
         std::os::unix::fs::symlink(&target, &directory).unwrap();
         let output = cli(root, &["init"]);
         assert_eq!(output.status.code(), Some(2), "{target_kind}");
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         assert_eq!(
             output.stderr,
             b"Please Behave: ERROR: Already initialized (.please/ exists).\n"
@@ -900,7 +907,7 @@ fn every_review_gets_its_own_call_with_exact_coverage_pass_fail() {
 #[test]
 fn malformed_missing_extra_duplicate_adapter_outputs_fail_closed() {
     let mut invalid_line = verdict("product-consistency", "PASS");
-    invalid_line["findings"][0]["line"] = serde_json::json!(999999);
+    invalid_line["findings"][0]["line"] = serde_json::json!(999_999);
     let mut invalid_path = verdict("product-consistency", "PASS");
     invalid_path["findings"][0]["path"] = serde_json::json!("../secrets");
     let mut missing_field = verdict("product-consistency", "PASS");
@@ -1104,9 +1111,9 @@ fn ignored_governance_inputs_remain_fingerprinted() {
         fs::write(root.join(input), changed).unwrap();
         let after = git_snapshot::capture(root).unwrap();
         assert!(after.complete, "{input}: {:?}", after.limitations);
-        let changes = git_snapshot::compare(&before, &after, 5);
-        assert_eq!(changes.total_files, Some(1), "{input}");
-        assert_eq!(changes.sample_paths, [input], "{input}");
+        let delta = git_snapshot::compare(&before, &after, 5);
+        assert_eq!(delta.total_files, Some(1), "{input}");
+        assert_eq!(delta.sample_paths, [input], "{input}");
         fs::write(root.join(input), original).unwrap();
     }
 }
@@ -1248,9 +1255,9 @@ fn timeout_output_capture_and_shell_are_explicit() {
     .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout.text.len(), process::OUTPUT_LIMIT);
-    assert_eq!(output.stdout.total_bytes, 200000);
+    assert_eq!(output.stdout.total_bytes, 200_000);
     assert!(output.stdout.truncated);
-    assert_eq!(output.stderr.total_bytes, 200000);
+    assert_eq!(output.stderr.total_bytes, 200_000);
     assert!(output.stderr.truncated);
     let d = project();
     fs::write(
@@ -1350,7 +1357,7 @@ fn prompt_has_no_safety_instructions() {
         Some("malicious change set content".into());
     let request = Request {
         execution_point: "pre-push",
-        parameters: &Default::default(),
+        parameters: &BTreeMap::default(),
         project: &project,
         reviews: &active,
         snapshot: &snapshot,
@@ -1388,7 +1395,7 @@ fn oversized_change_set_ends_the_review_as_error_without_an_adapter_call() {
     let snapshot = git_snapshot::capture(d.path()).unwrap();
     let changes = please::change_set::collect(d.path(), "pre-commit", None).unwrap();
     let mut with_change_set = project.reviews[0].clone();
-    with_change_set.include_change_set = true;
+    with_change_set.inclusion.include_change_set = true;
     let active = [&with_change_set];
     let items =
         please::reviews::execute(&project, &active, &snapshot, &changes, &Never, "pre-commit");
@@ -1465,7 +1472,7 @@ fn help_lists_only_supported_commands_without_redundant_examples() {
         for (row, phrase) in rows.iter().zip(phrases) {
             let description = row.trim_start().strip_prefix(phrase).unwrap();
             assert!(description.starts_with("  "));
-            assert!(!description.trim().is_empty());
+            assert_ne!(description.trim(), "");
         }
         assert!(
             text.contains("--no-color") && text.contains("--help") && text.contains("--version")
@@ -1489,7 +1496,7 @@ fn unknown_commands_show_top_level_help_without_execution_or_escalation() {
         ] {
             let output = cli(d.path(), &args);
             assert_eq!(output.status.code(), Some(2), "{args:?}");
-            assert!(output.stdout.is_empty());
+            assert_eq!(output.stdout, [] as [u8; 0]);
             assert_eq!(output.stderr, help.stdout, "{args:?}");
         }
     }
@@ -1508,7 +1515,7 @@ fn invalid_arguments_and_options_keep_parser_diagnostics() {
     ] {
         let output = cli(d.path(), &args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.starts_with("error:"), "{args:?}: {stderr}");
         assert!(!stderr.contains("Commands:"));
@@ -1576,7 +1583,7 @@ fn review_summary_is_visible_for_pass_and_fail_while_details_stay_separate() {
         value["findings"][0]["message"] = serde_json::json!(
             "DETAIL_ONLY: Full explanation of a concrete trigger, consequence, and inspected evidence."
         );
-        let adapter = mock(vec![value]);
+        let adapter = mock(&[value]);
         let report = please::verify(d.path(), &adapter).unwrap();
         assert_eq!(adapter.calls.get(), 1);
         let short = terminal::render(&report, false);
@@ -1633,7 +1640,7 @@ fn detailed_status_reads_saved_findings_without_another_adapter_call() {
     value["reason"] = serde_json::json!("One keyboard accessibility issue found.");
     value["findings"][0]["message"] =
         serde_json::json!("DETAIL_ONLY: keyboard focus skips a visible control.");
-    let adapter = mock(vec![value]);
+    let adapter = mock(&[value]);
     please::verify(d.path(), &adapter).unwrap();
     let bytes_before = fs::read(path(d.path(), "reports/1.json")).unwrap();
     let fake = tempdir().unwrap();
@@ -1754,7 +1761,7 @@ fn progress_numbers_only_enabled_rules_and_runs_one_review_per_call() {
         &mut |event| {
             events
                 .borrow_mut()
-                .push(terminal::render_progress(&event, false))
+                .push(terminal::render_progress(&event, false));
         },
     )
     .unwrap();
@@ -2228,7 +2235,7 @@ fn triggers_limit_the_scope_of_content_and_change_set() {
             .unwrap();
     let request = Request {
         execution_point: "pre-commit",
-        parameters: &Default::default(),
+        parameters: &BTreeMap::default(),
         project: &p,
         reviews: &active,
         snapshot: &snapshot,
@@ -2436,7 +2443,7 @@ fn status_selects_reports_by_number() {
     assert!(String::from_utf8_lossy(&earlier.stdout).contains("Report: .please/reports/1.json"));
     let missing = cli(d.path(), &["status", "--report", "7"]);
     assert_eq!(missing.status.code(), Some(3));
-    assert!(missing.stdout.is_empty());
+    assert_eq!(missing.stdout, [] as [u8; 0]);
 }
 
 #[test]
@@ -2468,7 +2475,7 @@ fn saved_report_does_not_need_its_run_context() {
 fn saved_report_preserves_run_identity_results_and_required_plan() {
     let d = project();
     enable(d.path());
-    let adapter = mock(vec![verdict("product-consistency", "FAIL")]);
+    let adapter = mock(&[verdict("product-consistency", "FAIL")]);
     let run = please::verify(d.path(), &adapter).unwrap();
     let saved = report::read(d.path()).unwrap();
     assert_eq!(saved.overall, Status::Fail);

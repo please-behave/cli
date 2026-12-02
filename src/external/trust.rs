@@ -60,6 +60,7 @@ fn update(change: impl FnOnce(&mut BTreeSet<String>) -> bool) -> Result<bool> {
 }
 
 /// Lexical identity of a validated Git location; no provider-specific rules apply.
+#[must_use]
 pub fn identity(git: &str) -> String {
     let trim = |text: &str| {
         let text = text.trim_end_matches('/');

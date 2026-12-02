@@ -23,7 +23,6 @@ fn fixture() -> tempfile::TempDir {
     fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
     fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     write(root.path(), "evidence", "Evidence\n");
     root
 }
@@ -118,10 +117,10 @@ fn why_schemas_match_adapter_transport_and_generation_constraints() {
         &path,
         fs::read_to_string(&path).unwrap().replace(
             "print(json.dumps({'protocol_version':request['protocol_version'],'reason':'Evidence inspected','findings':findings}))",
-            r#"response = {'protocol_version':request['protocol_version'],'reason':'Evidence inspected','findings':findings}
+            r"response = {'protocol_version':request['protocol_version'],'reason':'Evidence inspected','findings':findings}
 with open('.please/reports/adapter-request.json', 'w') as f: json.dump(request, f)
 with open('.please/reports/adapter-response.json', 'w') as f: json.dump(response, f)
-print(json.dumps(response))"#,
+print(json.dumps(response))",
         ),
     )
     .unwrap();
@@ -454,6 +453,18 @@ fn authentication_model_and_tool_settings_exist_only_as_opaque_parameters() {
 #[test]
 // @verifies REQ-0123: no cost or total token budget setting exists and the report states neither.
 fn reviews_have_no_cost_estimate_or_token_budget() {
+    fn keys(value: &serde_json::Value, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    found.push(key.to_lowercase());
+                    keys(value, found);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| keys(item, found)),
+            _ => {}
+        }
+    }
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
     review(root.path(), "a", "first", "check");
@@ -480,13 +491,13 @@ fn reviews_have_no_cost_estimate_or_token_budget() {
     write(
         root.path(),
         "tool",
-        r#"#!/usr/bin/env python3
+        r"#!/usr/bin/env python3
 import json, sys
 request = json.load(sys.stdin)
 usage = {'input_tokens':10,'cached_input_tokens':3,'output_tokens':4}
 finding = {'message':'Evidence inspected','path':'evidence','line':1}
 print(json.dumps({'protocol_version':request['protocol_version'],'reason':'Evidence inspected','findings':[finding],'usage':usage}))
-"#,
+",
     );
     fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
     write(
@@ -496,18 +507,6 @@ print(json.dumps({'protocol_version':request['protocol_version'],'reason':'Evide
     );
     let result = execute(root.path());
     assert_eq!(result.token_usage, Some(14));
-    fn keys(value: &serde_json::Value, found: &mut Vec<String>) {
-        match value {
-            serde_json::Value::Object(map) => {
-                for (key, value) in map {
-                    found.push(key.to_lowercase());
-                    keys(value, found);
-                }
-            }
-            serde_json::Value::Array(items) => items.iter().for_each(|item| keys(item, found)),
-            _ => {}
-        }
-    }
     let mut found = Vec::new();
     keys(&serde_json::to_value(&result).unwrap(), &mut found);
     assert!(
@@ -597,7 +596,7 @@ fn protocol_versions_and_complete_coverage_fail_closed_while_usage_is_tolerant()
         write(
             root.path(),
             "tool",
-            r#"#!/usr/bin/env python3
+            r"#!/usr/bin/env python3
 import json, sys
 request = json.load(sys.stdin)
 mode = sys.argv[1]
@@ -623,7 +622,7 @@ if mode == 'zero-usage':
     response['usage'] = {'input_tokens':0,'cached_input_tokens':-1,'output_tokens':'many','reasoning_output_tokens':None}
 if mode == 'fenced': print('```json\n' + json.dumps(response) + '\n```')
 else: print(json.dumps(response))
-"#,
+",
         );
         fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
         write(
@@ -704,7 +703,7 @@ fn structured_parameters_merge_per_review_without_changing_adapter_definition() 
     write(
         root.path(),
         "tool.py",
-        r#"import json, sys
+        r"import json, sys
 request = json.load(sys.stdin)
 assert request['protocol_version'] == 1
 assert request['execution_point'] == 'check'
@@ -716,7 +715,7 @@ for review in request['reviews']:
     assert p['variant'] == ('careful' if review['id'] == 'a' else 'quick')
     assert p['tools'] == ({'read':False} if review['id'] == 'a' else {'read':True,'search':True})
 print(json.dumps({'protocol_version':1, 'reason':'Parameters delivered', 'findings':[{'message':'Evidence','path':'evidence','line':1}]}))
-"#,
+",
     );
     let project = config::load(root.path()).unwrap();
     assert_eq!(

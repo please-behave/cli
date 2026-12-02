@@ -1,0 +1,4 @@
+# In-process tests cannot set variables themselves: `std::env::set_var` is unsafe and unsafe code is forbidden.
+[env]
+PLEASE_CHANGE_BASE = "HEAD"
+XDG_CONFIG_HOME = { value = "target/test-config", relative = true }

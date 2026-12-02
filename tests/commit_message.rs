@@ -96,7 +96,7 @@ impl Fixture {
         support::write(
             &root,
             ".git/adapter.py",
-            r#"import json, pathlib, sys
+            r"import json, pathlib, sys
 request = json.load(sys.stdin)
 root = pathlib.Path('.git')
 assert (root / 'check-marker').exists()
@@ -119,7 +119,7 @@ else:
 status = mode if mode in ['PASS', 'FAIL', 'ERROR'] else 'PASS'
 print(json.dumps({'protocol_version': 1, 'reason': 'Message evaluated', 'findings': [] if status == 'ERROR' else [finding]}))
 sys.exit({'PASS': 0, 'FAIL': 1}.get(status, 2))
-"#,
+",
         );
         ok(cli(&root, &["sync", "--yes"]));
         support::stage_all(&root);
@@ -227,7 +227,7 @@ fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
         vec!["run", "--at", "commit-msg", "--plan", "--json"],
     ] {
         assert!(!cli(&f.root, &args).status.success());
-        assert!(f.calls().is_empty());
+        assert_eq!(f.calls(), [] as [serde_json::Value; 0]);
     }
     // Checks-only needs no hook context: the review is NOT_RUN and no adapter is called.
     assert!(
@@ -235,7 +235,7 @@ fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
             .status
             .success()
     );
-    assert!(f.calls().is_empty());
+    assert_eq!(f.calls(), [] as [serde_json::Value; 0]);
     for bytes in [
         vec![b'x'; 65537],
         vec![0xff],
@@ -243,7 +243,7 @@ fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
     ] {
         fs::write(f.root.join(".git/COMMIT_EDITMSG"), bytes).unwrap();
         assert!(!f.hook().status.success());
-        assert!(f.calls().is_empty());
+        assert_eq!(f.calls(), [] as [serde_json::Value; 0]);
     }
     let path = f.root.join(".git/COMMIT_EDITMSG");
     fs::remove_file(&path).unwrap();
@@ -258,11 +258,11 @@ fn missing_context_invalid_messages_and_failed_checks_never_call_adapter() {
     support::write(&f.root, ".git/COMMIT_EDITMSG", "fix: preserve focus\n");
     support::write(&f.root, ".git/fail-check", "");
     assert!(!f.hook().status.success());
-    assert!(f.calls().is_empty());
+    assert_eq!(f.calls(), [] as [serde_json::Value; 0]);
     fs::remove_file(f.root.join(".git/fail-check")).unwrap();
     support::write(&f.root, ".git/change-in-check", "");
     assert!(!f.hook().status.success());
-    assert!(f.calls().is_empty());
+    assert_eq!(f.calls(), [] as [serde_json::Value; 0]);
 }
 
 #[test]

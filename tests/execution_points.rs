@@ -1,5 +1,5 @@
 use please::{
-    config,
+    config::{self, ExecutionPoints},
     rules::{self, Assignment},
 };
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ fn assignment(id: &str, enabled: bool, at: &[&str]) -> Assignment {
     Assignment {
         id: id.into(),
         enabled,
-        run_at: at.iter().map(|s| s.to_string()).collect(),
+        run_at: at.iter().map(std::string::ToString::to_string).collect(),
         source: PathBuf::from(format!(".please/{id}.toml")),
     }
 }
@@ -19,7 +19,7 @@ fn set(id: &str, at: &[&str], ids: &[&str]) -> (PathBuf, config::RuleSet) {
             id: id.into(),
             version: None,
             name: None,
-            run_at: at.iter().map(|s| s.to_string()).collect(),
+            run_at: at.iter().map(std::string::ToString::to_string).collect(),
             rules: ids.iter().map(|s| s.to_string().into()).collect(),
         },
     )
@@ -130,7 +130,7 @@ fn four_reserved_points_and_ordinary_custom_points() {
     // @verifies REQ-0146: the four built-in execution points exist and their names are reserved.
     // @verifies REQ-0149: release is an ordinary custom point requiring a project declaration.
     let resolved = rules::resolve(
-        &Default::default(),
+        &ExecutionPoints::default(),
         &[assignment(
             "a",
             true,
@@ -154,7 +154,7 @@ fn four_reserved_points_and_ordinary_custom_points() {
     }
     assert!(
         rules::resolve(
-            &Default::default(),
+            &ExecutionPoints::default(),
             &[assignment("a", true, &["release"])],
             &[]
         )
@@ -247,7 +247,7 @@ fn invalid_reference_tables_and_points_are_rejected() {
         r#"{ id = "a", run_at = "check" }"#,
         r#"{ id = "a", run_at = [1] }"#,
         r#"{ id = "a", enabled = false }"#,
-        r#"{ id = 1 }"#,
+        r"{ id = 1 }",
     ] {
         assert!(
             toml::from_str::<config::RuleSet>(&format!(

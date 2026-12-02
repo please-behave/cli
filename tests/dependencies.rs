@@ -24,7 +24,6 @@ fn project() -> TempDir {
     please::init::init(root.path()).unwrap();
     support::configure_adapter(root.path());
     support::commit_all(root.path());
-    support::use_head_as_change_base();
     support::write(root.path(), "evidence", "Evidence\n");
     root
 }
@@ -204,7 +203,7 @@ fn plans_record_the_canonical_dependencies_of_each_check() {
         .plan;
     let scheduled = |id: &str| plan.scheduled.iter().find(|r| r.id == id).unwrap();
     assert_eq!(scheduled("a").depends_on, ["b", "c"]);
-    assert!(scheduled("b").depends_on.is_empty());
+    assert_eq!(scheduled("b").depends_on, [] as [std::string::String; 0]);
 }
 
 #[test]
