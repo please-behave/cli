@@ -1,19 +1,18 @@
 """Offline tests for CI governance wiring and the shared Renovate policy."""
 
 import json
-from pathlib import Path
-import re
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class GovernanceTests(unittest.TestCase):
-    def test_release_leaves_the_governor_to_the_shared_governance_action(self):
+    def test_release_leaves_the_governor_to_the_shared_governance_action(self) -> None:
         release = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertNotIn("please-behave/action@", release)  # The shared governance action pins the governor.
 
-    def test_renovate_uses_the_shared_governor_update_policy(self):
+    def test_renovate_uses_the_shared_governor_update_policy(self) -> None:
         config = json.loads((ROOT / "renovate.json").read_text())
         self.assertIn("github>christianpflugradt/repository-catalog:renovate-governor", config["extends"])
         self.assertFalse(any(manager.get("depNameTemplate") == "please-behave/cli" for manager in config.get("customManagers", [])))

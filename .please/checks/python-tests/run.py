@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 
-def main():
+def main() -> int:
     root = Path.cwd()
     directories = [root / ".github/scripts", root / "tools", *sorted((root / ".please/checks").iterdir())]
     suite = unittest.TestSuite()

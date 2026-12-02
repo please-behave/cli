@@ -1,1 +1,47 @@
 line-length = 140
+
+[lint]
+select = ["ALL"]
+ignore = [
+  "D", # Require docstrings where they convey information the code cannot express.
+  "COM812", # Ruff's formatter owns trailing comma placement.
+  "ISC001", # Ruff's formatter can join string literals when it collapses lines.
+  "INP001", # The scripts are run by path, never imported as packages.
+  "CPY001", # The license lives in LICENSE; a notice in every script would duplicate it.
+  "EM101", # The messages are single-use and read best inline where the error is raised.
+  "EM102", # The messages are single-use and read best inline where the error is raised.
+  "TRY003", # The messages are single-use and read best inline where the error is raised.
+]
+
+[lint.per-file-ignores]
+# The unittest-based tests assert, use unittest and launch trusted processes.
+"**/test_*.py" = [
+  "S101", # Test assertions are the point of a test.
+  "PT009", # The tests use unittest, which the standard library provides without a dependency.
+  "PT027", # The tests use unittest, which the standard library provides without a dependency.
+  "PT018", # The tests use unittest, which the standard library provides without a dependency.
+  "S603", # The tests launch the trusted interpreter with controlled arguments.
+]
+# The smoke scripts are command-line programs that verify the binary under test.
+".please/checks/*-smoke/smoke.py" = [
+  "S101", # An assertion is the verdict about the binary under test.
+  "S603", # The script runs the binary under test and git with controlled arguments.
+  "S607", # The script resolves git and cargo from PATH on purpose.
+  "T201", # Printing progress and verdicts is the interface of the script.
+  "BLE001", # A crash is a technical failure, never a FAIL verdict.
+  "PLR0915", # The scenario is one linear sequence of commands whose order is the specification.
+]
+# The metric writers are command-line programs with a technical-failure exit.
+".github/scripts/write-*-metrics.py" = [
+  "T201", # Printing the usage and errors is the interface of the script.
+  "BLE001", # A crash is a technical failure, never a FAIL verdict.
+]
+# The runner is a command-line program with a technical-failure exit.
+".please/checks/python-tests/run.py" = [
+  "T201", # Printing errors is the interface of the script.
+  "BLE001", # A crash is a technical failure, never a FAIL verdict.
+]
+# The fixture imitates an adapter process.
+"tests/fixtures/dummy_adapter.py" = [
+  "T201", # Printing to stderr is the interface of an adapter.
+]

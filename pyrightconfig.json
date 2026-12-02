@@ -1,0 +1,6 @@
+{
+  "typeCheckingMode": "all",
+  "reportAny": false,
+  "reportExplicitAny": false,
+  "reportUnusedCallResult": false
+}

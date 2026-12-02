@@ -1,10 +1,10 @@
 """Package an already-built and smoke-tested native executable; no network operations."""
 
 import os
-from pathlib import Path
 import shutil
 import tarfile
 import tempfile
+from pathlib import Path
 
 target = os.environ["BUILD_TARGET"]
 name = f"please-{os.environ['RELEASE_TAG']}-{target}"

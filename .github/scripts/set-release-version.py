@@ -1,14 +1,15 @@
 """Set only the root crate's version, without dependency resolution or publication."""
 
-from pathlib import Path
 import re
 import sys
 import tomllib
+from pathlib import Path
 
 
-def set_version(version, root=Path(".")):
+def set_version(version: str, root: Path | None = None) -> None:
     if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", version, re.ASCII):
         raise ValueError("Expected a stable semantic version x.y.z")
+    root = Path() if root is None else root
     manifest = root / "Cargo.toml"
     lock = root / "Cargo.lock"
     original_manifest, original_lock = manifest.read_text(), lock.read_text()
@@ -21,13 +22,14 @@ def set_version(version, root=Path(".")):
         lambda m: f'{m[1]}"{version}"',
         original_manifest,
         count=1,
-        flags=re.M | re.S,
+        flags=re.MULTILINE | re.DOTALL,
     )
     pattern = r'(\[\[package\]\]\nname = "' + re.escape(package["name"]) + r'"\nversion = ")[^"]+("\n)'
     updated_lock, lock_count = re.subn(pattern, lambda m: f"{m[1]}{version}{m[2]}", original_lock)
     if count != 1 or lock_count != 1:
         raise ValueError("Expected exactly one root package version in each file")
-    assert tomllib.loads(updated_manifest)["package"]["version"] == version
+    if tomllib.loads(updated_manifest)["package"]["version"] != version:
+        raise ValueError("The updated manifest does not carry the requested version")
     tomllib.loads(updated_lock)
     manifest.write_text(updated_manifest)
     lock.write_text(updated_lock)

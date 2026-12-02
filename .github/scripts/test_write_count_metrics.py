@@ -1,11 +1,13 @@
 import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("count_metrics", ROOT / ".github/scripts/write-count-metrics.py")
+assert spec is not None
+assert spec.loader is not None
 count_metrics = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(count_metrics)
 
@@ -18,7 +20,7 @@ test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 
 class WriteCountMetricsTest(unittest.TestCase):
-    def test_writes_lines_of_code_and_test_counts_as_badge_metrics(self):
+    def test_writes_lines_of_code_and_test_counts_as_badge_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scc.json").write_text(json.dumps(SCC), encoding="utf-8")
@@ -29,11 +31,11 @@ class WriteCountMetricsTest(unittest.TestCase):
         self.assertEqual(loc, {"id": "loc", "label": "LOC", "value": 1234, "kind": "loc", "badge": True})
         self.assertEqual(tests, {"id": "tests", "label": "tests", "value": 12, "kind": "tests", "badge": True})
 
-    def test_rejects_output_without_test_results(self):
+    def test_rejects_output_without_test_results(self) -> None:
         with self.assertRaises(ValueError):
             count_metrics.test_count("Compiling please\n")
 
-    def test_rejects_failed_tests(self):
+    def test_rejects_failed_tests(self) -> None:
         with self.assertRaises(ValueError):
             count_metrics.test_count("test result: FAILED. 3 passed; 1 failed; 0 ignored;\n")
 

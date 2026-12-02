@@ -2,18 +2,22 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+PATH_LIMIT = 5
 
 
-def target_directory():
-    result = subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], capture_output=True, text=True)
+def target_directory() -> Path:
+    result = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], capture_output=True, text=True, check=False
+    )
     return Path(json.loads(result.stdout)["target_directory"]) if result.returncode == 0 else Path("target")
 
 
-def main():
+def main() -> None:
     target = os.environ.get("BUILD_TARGET")
     default_binary = target_directory() / (f"{target}/release/please" if target else "release/please")
     binary = (Path(sys.argv[1]) if len(sys.argv) > 1 else default_binary).resolve()
@@ -24,8 +28,8 @@ def main():
         subprocess.run(["git", "init", "--quiet", str(root)], check=True)
         environment = dict(os.environ, NO_COLOR="1")
 
-        def run(words, code=0):
-            result = subprocess.run([str(binary), *words.split()], cwd=root, env=environment, capture_output=True, text=True)
+        def run(words: str, code: int = 0) -> str:
+            result = subprocess.run([str(binary), *words.split()], cwd=root, env=environment, capture_output=True, text=True, check=False)
             if result.returncode != code:
                 raise AssertionError(f"{words}: expected {code}, got {result.returncode}\n{result.stdout}\n{result.stderr}")
             if "\x1b" in result.stdout:
@@ -60,8 +64,9 @@ def main():
             (root / f"untracked-{index}.txt").write_text("new\n")
         subprocess.run(["git", "add", "untracked-0.txt"], cwd=root, check=True)
         stale = run("status", 1)
-        assert "STALE" in stale and "changed files since verification: 8" in stale
-        assert stale.count("(line counts unavailable)") == 5
+        assert "STALE" in stale
+        assert "changed files since verification: 8" in stale
+        assert stale.count("(line counts unavailable)") == PATH_LIMIT
         check_path = root / ".please/checks/deliberately-failing/rule.toml"
         check_path.write_text(check_path.read_text().replace("enabled = false", "enabled = true"))
         review_path = root / ".please/reviews/product-consistency/rule.toml"
@@ -83,11 +88,9 @@ def main():
         run("run")
         assert "CURRENT" in run("status")
         assert not (root / ".git/index.lock").exists()
-        commits = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, capture_output=True)
+        commits = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, capture_output=True, check=False)
         assert commits.returncode != 0
-        print(
-            "Smoke test passed: all commands, PASS/FAIL reports, skipped reviews, CURRENT/STALE, exact totals and five-path limit. No commits or AI calls."
-        )
+        print("Smoke test passed: all commands, reports, skipped reviews, CURRENT/STALE, totals and path limit. No commits or AI calls.")
 
 
 if __name__ == "__main__":
