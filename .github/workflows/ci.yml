@@ -12,6 +12,8 @@ jobs:
       id-token: write
     uses: christianpflugradt/repository-catalog/.github/workflows/ci-check.yml@e59a1279cbc7d19a8c742869c5dca519a3c72c8e # updates/workflows/ci
     with:
+      # Restores the Cargo registry and crate downloads instead of fetching them on every run.
+      cache-cargo: true
       env: |
         BUILD_TARGET=x86_64-unknown-linux-gnu
         CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu
