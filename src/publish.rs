@@ -1,4 +1,4 @@
-//! Projects saved verification evidence onto the gateway ingest contract.
+//! Projects verification reports onto the gateway ingest contract.
 use crate::{
     config::{PublishAuth, PublishSettings},
     gateway, git_snapshot,
@@ -8,14 +8,19 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
-use std::path::Path;
+use std::{path::Path, time::Duration};
 use ureq::http::{HeaderValue, Uri};
+
+const HOOK_DELIVERY_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Serialize)]
 struct Attestation<'a> {
     schema_version: u32,
     repository: &'a str,
-    commit: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<&'a str>,
     execution_points: [&'a str; 1],
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rule_sets: Vec<PublishedRuleSet<'a>>,
@@ -92,7 +97,7 @@ impl<'a> From<&'a Item> for RuleResult<'a> {
 fn attestation<'a>(
     report: &'a Report,
     repository: &'a str,
-    commit: &'a str,
+    agent: Option<&'a str>,
 ) -> Result<Attestation<'a>> {
     ensure!(
         report.plan.bound_rule_sets.len() <= 100,
@@ -119,12 +124,47 @@ fn attestation<'a>(
     Ok(Attestation {
         schema_version: report.schema_version,
         repository,
-        commit,
+        commit: attested_commit(report),
+        agent,
         execution_points,
         rule_sets,
         overall: report.overall,
         results: report.results.iter().map(RuleResult::from).collect(),
     })
+}
+
+fn attested_commit(report: &Report) -> Option<&str> {
+    if precedes_commit(report) {
+        return None;
+    }
+    report
+        .snapshot
+        .head
+        .as_deref()
+        .filter(|head| !head.is_empty())
+}
+
+fn precedes_commit(report: &Report) -> bool {
+    matches!(report.plan.at.as_str(), "pre-commit" | "commit-msg")
+}
+
+pub fn gateway_url(flag: Option<String>) -> Result<String> {
+    flag.or_else(|| std::env::var("PLEASE_GATEWAY_URL").ok())
+        .context("provide --gateway-url <URL> or set PLEASE_GATEWAY_URL")
+}
+
+pub fn send_run(root: &Path, settings: &PublishSettings, report: &Report) -> Result<()> {
+    let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
+    deliver(
+        root,
+        settings,
+        report,
+        endpoint,
+        HOOK_DELIVERY_TIMEOUT,
+        |settings, endpoint| {
+            gateway::authorization_with_timeout(settings, endpoint, HOOK_DELIVERY_TIMEOUT)
+        },
+    )
 }
 
 pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
@@ -144,12 +184,10 @@ pub(crate) fn send_with_authorization(
         .context("no saved report; run please run before publishing")?;
     let report = report::read_number(root, number)
         .map_err(|_| anyhow::anyhow!("cannot read saved report {number}; run please run again"))?;
-    let commit = report
-        .snapshot
-        .head
-        .as_deref()
-        .filter(|head| !head.is_empty())
-        .context("saved report has no commit; create a commit and run please run again")?;
+    ensure!(
+        precedes_commit(&report) || attested_commit(&report).is_some(),
+        "saved report has no commit; create a commit and run please run again"
+    );
 
     let settings = gateway::settings(root);
     let (changes, _) = git_snapshot::compare_current(
@@ -166,8 +204,25 @@ pub(crate) fn send_with_authorization(
         changes.state
     );
 
-    let settings = settings?;
-    let repository = gateway::repository(root, &settings)?;
+    deliver(
+        root,
+        &settings?,
+        &report,
+        endpoint,
+        gateway::DELIVERY_TIMEOUT,
+        authorize,
+    )
+}
+
+fn deliver(
+    root: &Path,
+    settings: &PublishSettings,
+    report: &Report,
+    endpoint: Uri,
+    timeout: Duration,
+    authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
+) -> Result<()> {
+    let repository = gateway::repository(root, settings)?;
     if matches!(settings.auth, PublishAuth::GithubOidc) {
         ensure!(
             report.plan.scheduled.iter().all(|rule| {
@@ -183,10 +238,14 @@ pub(crate) fn send_with_authorization(
             "saved report has a different local rule source; run please run again before publishing"
         );
     }
-    let body = serde_json::to_vec(&attestation(&report, &repository, commit)?)?;
-    let authorization = authorize(&settings, &endpoint)?;
+    let agent = std::env::var("PLEASE_AGENT")
+        .ok()
+        .filter(|value| (1..=256).contains(&value.chars().count()) && !value.contains('\0'));
+    let body = serde_json::to_vec(&attestation(report, &repository, agent.as_deref())?)?;
+    let authorization = authorize(settings, &endpoint)?;
 
-    let response = gateway::post(endpoint, authorization, &body, "attestation")?;
+    let response =
+        gateway::post_with_timeout(endpoint, authorization, &body, "attestation", timeout)?;
     match response.status().as_u16() {
         201 => Ok(()),
         401 | 403 => bail!("attestation gateway rejected the API credentials"),

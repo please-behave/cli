@@ -1,9 +1,10 @@
 id: REQ-0347
-name: Publish Requires Current Committed Evidence
+name: Publish Requires Current Evidence
 area: integrity
 description: >-
-  Please must deliver only when the newest report has a saved HEAD and passes
-  the same freshness comparison used by status under REQ-0238 and REQ-0342.
+  Explicit publication must require the newest report to pass the same
+  freshness comparison used by status under REQ-0238 and REQ-0342. It must
+  require a saved HEAD except at pre-commit and commit-msg.
 rationale: >-
   A report whose evaluated input can no longer be confirmed would misrepresent
   the current working tree.

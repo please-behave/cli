@@ -9,6 +9,8 @@ use anyhow::{Context, Result, ensure};
 use std::{path::Path, time::Duration};
 use ureq::http::{HeaderValue, Uri};
 
+pub(crate) const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub(crate) fn endpoint(gateway_url: &str, path: &str) -> Result<Uri> {
     let invalid_url = "--gateway-url must be an HTTP or HTTPS origin without credentials, a path, query or fragment";
     let base: Uri = gateway_url
@@ -59,6 +61,14 @@ pub(crate) fn repository(root: &Path, settings: &PublishSettings) -> Result<Stri
 }
 
 pub(crate) fn authorization(settings: &PublishSettings, endpoint: &Uri) -> Result<HeaderValue> {
+    authorization_with_timeout(settings, endpoint, DELIVERY_TIMEOUT)
+}
+
+pub(crate) fn authorization_with_timeout(
+    settings: &PublishSettings,
+    endpoint: &Uri,
+    timeout: Duration,
+) -> Result<HeaderValue> {
     match settings.auth {
         PublishAuth::ApiKey => api_key_authorization(settings),
         PublishAuth::GithubOidc => {
@@ -75,7 +85,7 @@ pub(crate) fn authorization(settings: &PublishSettings, endpoint: &Uri) -> Resul
             let url = request_value("ACTIONS_ID_TOKEN_REQUEST_URL")?;
             let request_token = request_value("ACTIONS_ID_TOKEN_REQUEST_TOKEN")?;
             let agent = ureq::Agent::new_with_defaults();
-            auth::request_token_from_github(&agent, &url, &request_token, endpoint)
+            auth::request_token_from_github(&agent, &url, &request_token, endpoint, timeout)
         }
     }
 }
@@ -98,8 +108,18 @@ pub(crate) fn post(
     body: &[u8],
     destination: &str,
 ) -> Result<ureq::http::Response<ureq::Body>> {
+    post_with_timeout(endpoint, authorization, body, destination, DELIVERY_TIMEOUT)
+}
+
+pub(crate) fn post_with_timeout(
+    endpoint: Uri,
+    authorization: HeaderValue,
+    body: &[u8],
+    destination: &str,
+    timeout: Duration,
+) -> Result<ureq::http::Response<ureq::Body>> {
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()

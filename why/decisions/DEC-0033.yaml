@@ -1,14 +1,19 @@
 id: DEC-0033
-name: Attestation Delivery Is Explicit
+name: Attestation Delivery Is Independent of Verification
 context: >-
   The gateway accepts evidence of completed CLI runs. A project's workflow
   needs to distinguish the governance verdict from whether evidence reached
   the gateway.
 decision: >-
-  Publish is an explicit command with its own delivery outcome. It sends a
-  minimal projection of the newest current report under the gateway ingest
-  contract. The local report and its verdict are preserved. A workflow can
-  decide how to act on each outcome independently.
+  Publish sends a minimal projection of the newest current report with its
+  own delivery outcome. Projects may enable automatic delivery for Git-hook
+  execution points. A selected run attempts delivery in the same process,
+  even when verification fails. Delivery failures in that path are warnings
+  and leave the verification exit status intact. Both paths use the gateway
+  ingest contract and preserve the local report. An explicit publication of
+  the same run produces another attestation.
 rationale: >-
   Independent delivery keeps gateway availability from changing governance
-  verdicts and lets projects choose when to share run evidence.
+  verdicts and lets projects choose when to share run evidence. Restricting
+  automatic delivery to Git-hook points avoids overlapping with workflows
+  that already publish explicitly.

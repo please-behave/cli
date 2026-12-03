@@ -102,9 +102,9 @@ pub enum Words {
         #[arg(
             long,
             value_name = "URL",
-            help = "HTTP or HTTPS origin of the attestation gateway"
+            help = "HTTP or HTTPS origin of the attestation gateway (default: PLEASE_GATEWAY_URL)"
         )]
-        gateway_url: String,
+        gateway_url: Option<String>,
     },
     /// Register committed rule versions, Rule Set versions and deployment targets.
     #[command(

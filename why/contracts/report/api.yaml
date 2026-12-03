@@ -55,6 +55,7 @@ contracts:
       - REQ-0354
       - REQ-0358
       - REQ-0363
+      - REQ-0371
   - id: CON-0009
     name: Snapshot and Freshness
     document: snapshot.md

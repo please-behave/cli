@@ -161,13 +161,21 @@ otherwise successful saved outcome. Freshness does not rewrite the saved verdict
 
 `please publish` reads the newest report using the same selection and freshness
 check as `please status` ([REQ-0342](../../requirements/REQ-0342.yaml),
-[REQ-0238](../../requirements/REQ-0238.yaml)). Delivery requires CURRENT and a
-saved HEAD, regardless of the report's overall verdict.
+[REQ-0238](../../requirements/REQ-0238.yaml)). Explicit publication requires
+CURRENT and, except for `pre-commit` and `commit-msg`, a saved HEAD.
+
+For points listed in [`publish.run_at`](../configuration/project.md#publish-settings),
+`please run` attempts delivery from its own report in the same process
+before exiting. Both paths can deliver unsuccessful runs. Explicitly
+publishing an eligible report again creates a second attestation.
 
 The [gateway ingest contract](https://github.com/please-behave/gateway/tree/main/why/contracts/ingest)
 defines the attestation. The projection uses the report's `schema_version`,
-`snapshot.head` as `commit`, the saved plan's execution point as the sole
-`execution_points` entry, and the saved `overall`. Each result, including an
+the plan's execution point as the sole `execution_points` entry, and
+`overall`. The projection omits `commit` at `pre-commit` and `commit-msg`
+because the commit is still being created. At other points it uses
+`snapshot.head` when available. It includes `agent` when `PLEASE_AGENT`
+contains 1 to 256 Unicode characters without NUL. Each result, including an
 integrity result, contributes its `id`, `kind` and `status`. A non-blocking
 review's FAIL or ERROR maps to WARN and CANCELLED maps to NOT_RUN. All other
 statuses pass through. The projection excludes the local repository path and
@@ -200,11 +208,12 @@ Runs use that same identity for local rule metadata and its digest. If a saved
 report records a different source for a local rule, GitHub OIDC publication
 requires a new run to capture matching metadata.
 
-The command requires `--gateway-url <URL>` for every invocation. The value is
-an HTTP or HTTPS origin with an optional port and trailing slash. Credentials,
-paths other than `/`, queries and fragments are invalid. There is no default
-or fallback. Diagnostics never include credentials or any part of the URL
-beyond the origin.
+`please publish` takes the gateway origin from `--gateway-url <URL>` or, if
+the flag is absent, from `PLEASE_GATEWAY_URL`. Automatic delivery reads
+`PLEASE_GATEWAY_URL`. The value must be an HTTP or HTTPS origin with an
+optional port and trailing slash. Credentials, paths other than `/`, queries
+and fragments are invalid. Diagnostics never include credentials or any
+part of the URL beyond the origin.
 
 Delivery uses a single POST to `/v1/attestations` on the supplied origin with
 bearer authorization using the [configured method](../configuration/project.md#publish-settings).
@@ -217,7 +226,9 @@ missing or empty, the error names the workflow permission `id-token: write`.
 Neither the workflow request credential nor the returned token is exposed
 in diagnostics or logs.
 
-The command succeeds on HTTP 201 and reports credential rejection, rate limiting,
-document rejection, other gateway responses and
-transport failures distinctly. It follows no redirects and leaves the report
-and its verdict intact.
+Delivery succeeds on HTTP 201 and reports credential rejection, rate
+limiting, document rejection, other gateway responses and transport failures
+distinctly. Both paths preserve the report and its verdict and follow no
+redirects. Automatic delivery uses a three-second timeout per request and
+never retries. A missing origin or credential, a rejected request or a
+transport failure produces a warning and preserves the run's exit status.

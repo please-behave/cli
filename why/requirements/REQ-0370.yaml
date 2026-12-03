@@ -1,0 +1,12 @@
+id: REQ-0370
+name: Hook Attestation Delivery Is Opt-In
+area: configuration
+description: >-
+  The optional publish.run_at list must default to empty and accept only
+  pre-commit, commit-msg and pre-push. Configuration errors for other
+  execution points must direct users to please publish for those points.
+rationale: >-
+  Projects choose which hook results to share. Other execution points have
+  an explicit delivery path.
+decisions:
+  - DEC-0033

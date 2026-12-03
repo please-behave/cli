@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-pub const GIT_EVENTS: &[&str] = &["commit-msg", "pre-commit", "pre-push"];
+pub use crate::config::GIT_EVENTS;
 const BEGIN: &str = "# BEGIN PLEASE MANAGED";
 const END: &str = "# END PLEASE MANAGED";
 const HEADER: &str = "#!/bin/sh\n# Please Behave hook wrapper\n";

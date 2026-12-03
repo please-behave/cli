@@ -135,6 +135,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             auth: config::PublishAuth::ApiKey,
             key_env: Some("PLEASE_FIXTURE_KEY".into()),
             repository: (!override_identity.is_empty()).then(|| override_identity.into()),
+            run_at: vec![],
         };
         assert_eq!(
             gateway::repository(&root, &settings).unwrap(),

@@ -91,9 +91,16 @@ The optional `[publish]` table supplies settings for
 [`please publish`](../report/document.md#publishing-evidence),
 [`please register`](../release-facts/registration.md),
 [`please record release`](../release-facts/record.md) and
-[`please record deployment`](../release-facts/deployment.md). Each command takes the required
-`--gateway-url` argument on the command line. A `gateway_url` entry in this
-table is rejected as an unknown field.
+[`please record deployment`](../release-facts/deployment.md), and automatic
+delivery from selected runs. For `please publish`, `--gateway-url` takes
+precedence over `PLEASE_GATEWAY_URL`. Automatic delivery uses
+`PLEASE_GATEWAY_URL`. Registration and fact commands require
+`--gateway-url`. A `gateway_url` entry in this table is rejected as an
+unknown field.
+
+The optional `run_at` array defaults to empty. It accepts `pre-commit`,
+`commit-msg` and `pre-push`. Any other execution point is a configuration
+error. Use `please publish` to deliver reports from those points.
 
 `auth` selects `api-key` (the default) or `github-oidc`. Other values are
 configuration errors. With `api-key`, `key_env` is required and names the

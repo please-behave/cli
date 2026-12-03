@@ -119,12 +119,14 @@ fn initialized_configuration_matches_project_and_rule_schemas() {
         auth: config::PublishAuth::ApiKey,
         key_env: Some("PLEASE_GATEWAY_KEY".into()),
         repository: Some("example.invalid/owner/repo".into()),
+        run_at: vec!["pre-commit".into(), "commit-msg".into(), "pre-push".into()],
     });
     project_contract(&schema, &config);
     config.publish = Some(config::PublishSettings {
         auth: config::PublishAuth::GithubOidc,
         key_env: None,
         repository: None,
+        run_at: vec![],
     });
     jsonschema::validator_for(&schema)
         .unwrap()

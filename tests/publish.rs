@@ -112,13 +112,23 @@ fn exchange_delivery(
     endpoint: &'static str,
     reply: impl FnOnce(&Value) -> Vec<u8> + Send + 'static,
 ) -> (Output, Value) {
-    let server = listener.try_clone().unwrap();
-    server.set_nonblocking(true).unwrap();
-    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, reply));
     let url = gateway_url(listener);
     let mut args = command.to_vec();
     args.extend(["--gateway-url", &url]);
-    let output = cli(root, &args, Some(KEY));
+    exchange_command(listener, cli_command(root, &args), status, endpoint, reply)
+}
+
+fn exchange_command(
+    listener: &TcpListener,
+    mut command: std::process::Command,
+    status: u16,
+    endpoint: &'static str,
+    reply: impl FnOnce(&Value) -> Vec<u8> + Send + 'static,
+) -> (Output, Value) {
+    let server = listener.try_clone().unwrap();
+    server.set_nonblocking(true).unwrap();
+    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, reply));
+    let output = command.env(KEY_NAME, KEY).output().unwrap();
     let body = request.join().unwrap();
     assert_no_request(listener);
     (output, body)
@@ -1132,6 +1142,160 @@ fn requires_a_gateway_argument_and_rejects_a_configured_gateway() {
     assert_output(&plan, 2, "unknown field `gateway_url`");
     assert_output(&publish(root.path(), &url, Some(KEY)), 2, "UNKNOWN");
     assert_no_request(&listener);
+}
+
+#[test]
+// @verifies REQ-0345, REQ-0346: explicit publication accepts the environment origin and a valid agent.
+fn publishes_with_environment_origin_and_flag_precedence() {
+    let listener = listen();
+    let unused = listen();
+    let root = fixture(Some("fixture.example/owner/repo"));
+    support::commit_all(root.path());
+    run(root.path(), 0);
+
+    let url = gateway_url(&listener);
+    let agent = "é".repeat(256);
+    let mut command = cli_command(root.path(), &["publish"]);
+    command
+        .env("PLEASE_GATEWAY_URL", &url)
+        .env("PLEASE_AGENT", &agent);
+    let (output, document) =
+        exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+    assert_output(&output, 0, "Attestation accepted");
+    assert_eq!(document["agent"], agent);
+
+    for invalid_agent in [String::new(), "é".repeat(257)] {
+        let mut command = cli_command(root.path(), &["publish", "--gateway-url", &url]);
+        command
+            .env("PLEASE_GATEWAY_URL", gateway_url(&unused))
+            .env("PLEASE_AGENT", invalid_agent);
+        let (output, document) =
+            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+        assert_output(&output, 0, "Attestation accepted");
+        assert!(document.get("agent").is_none());
+    }
+    assert_no_request(&unused);
+}
+
+#[test]
+// @verifies REQ-0370, REQ-0371, REQ-0346: selected hook points deliver their own PASS and FAIL results with appropriate commit attribution.
+fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
+    let listener = listen();
+    let project = fixture(Some("fixture.example/owner/repo"));
+    let root = project.path();
+    let url = gateway_url(&listener);
+    let config = fs::read_to_string(root.join(".please/config.toml")).unwrap();
+    support::write(
+        root,
+        ".please/config.toml",
+        &format!("{config}\nrun_at = ['pre-commit', 'commit-msg', 'pre-push']\n"),
+    );
+    support::check(root, "passing", &["pre-commit", "pre-push"], "exit 0\n");
+    support::check(root, "failing", &["commit-msg"], "exit 1\n");
+    fs::remove_dir_all(root.join(".please/checks/always-ok")).unwrap();
+    support::commit_all(root);
+    assert!(cli(root, &["sync", "--yes"], None).status.success());
+
+    for (point, expected_code, verdict, rule) in [
+        ("pre-commit", 0, "PASS", "passing"),
+        ("commit-msg", 1, "FAIL", "failing"),
+        ("pre-push", 0, "PASS", "passing"),
+    ] {
+        let mut command = cli_command(root, &["run", "--at", point]);
+        command
+            .env("PLEASE_GATEWAY_URL", &url)
+            .env("PLEASE_AGENT", "fixture-agent");
+        let (output, document) =
+            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+        assert_output(&output, expected_code, verdict);
+        assert_eq!(document["execution_points"], json!([point]));
+        assert_eq!(document["agent"], "fixture-agent");
+        assert_eq!(document["overall"], verdict);
+        assert_eq!(
+            document["results"],
+            json!([{"id": rule, "kind": "check", "status": verdict}])
+        );
+        let saved = report::read(root).unwrap();
+        assert!(saved.snapshot.head.is_some());
+        if point == "pre-push" {
+            assert_eq!(document["commit"], json!(saved.snapshot.head));
+        } else {
+            assert!(document.get("commit").is_none());
+        }
+
+        let (output, repeated) = exchange(&listener, root, 201);
+        assert_output(&output, 0, "Attestation accepted");
+        let mut expected = document;
+        expected.as_object_mut().unwrap().remove("agent");
+        assert_eq!(repeated, expected);
+    }
+
+    let output = cli(root, &["run", "--at", "pre-commit"], None);
+    assert_output(&output, 0, "Warning: could not deliver run attestation");
+}
+
+#[test]
+// @verifies REQ-0370, REQ-0371: opt-in, configuration errors and delivery failures are separate from run outcomes.
+fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
+    let listener = listen();
+    let project = fixture(Some("fixture.example/owner/repo"));
+    let root = project.path();
+    let url = gateway_url(&listener);
+    let config = fs::read_to_string(root.join(".please/config.toml")).unwrap();
+    support::check(root, "passing", &["pre-commit"], "exit 0\n");
+    support::check(root, "failing", &["pre-push"], "exit 1\n");
+    support::commit_all(root);
+    assert!(cli(root, &["sync", "--yes"], None).status.success());
+    let invoke = |point| {
+        let mut command = cli_command(root, &["run", "--at", point]);
+        command.env("PLEASE_GATEWAY_URL", &url);
+        command
+    };
+
+    let output = invoke("pre-commit").env(KEY_NAME, KEY).output().unwrap();
+    assert_output(&output, 0, "PASS");
+    assert_no_request(&listener);
+
+    support::write(
+        root,
+        ".please/config.toml",
+        &format!("{config}\nrun_at = ['pre-push']\n"),
+    );
+    let output = invoke("pre-commit").env(KEY_NAME, KEY).output().unwrap();
+    assert_output(&output, 0, "PASS");
+    assert_no_request(&listener);
+
+    let output = cli(root, &["run", "--at", "pre-push"], None);
+    assert_output(&output, 1, "Warning: could not deliver run attestation");
+    assert_output(&output, 1, "PLEASE_GATEWAY_URL");
+    let output = invoke("pre-push").output().unwrap();
+    assert_output(&output, 1, "API key environment variable is unset");
+    assert_no_request(&listener);
+
+    let (output, _) = exchange_command(
+        &listener,
+        invoke("pre-push"),
+        429,
+        "/v1/attestations",
+        |_| vec![],
+    );
+    assert_output(&output, 1, "attestation gateway rate limit exceeded");
+
+    let config = config.replace("custom = []", "custom = ['release']");
+    for point in ["check", "release"] {
+        support::write(
+            root,
+            ".please/config.toml",
+            &format!("{config}\nrun_at = ['{point}']\n"),
+        );
+        let output = invoke("pre-push").env(KEY_NAME, KEY).output().unwrap();
+        assert_output(
+            &output,
+            2,
+            &format!("use please publish to deliver runs at {point:?}"),
+        );
+        assert_no_request(&listener);
+    }
 }
 
 #[test]

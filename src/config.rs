@@ -16,6 +16,8 @@ pub use crate::limits::{
     MAX_INSTRUCTION_BYTES as MAX_INSTRUCTIONS, MAX_METADATA_BYTES as MAX_METADATA,
 };
 
+pub const GIT_EVENTS: &[&str] = &["commit-msg", "pre-commit", "pre-push"];
+
 pub fn path(relative: impl AsRef<Path>) -> PathBuf {
     // A trailing slash would make symlink_metadata follow a directory symlink.
     if relative.as_ref().as_os_str().is_empty() {
@@ -143,6 +145,8 @@ pub struct PublishSettings {
     pub key_env: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    #[serde(default)]
+    pub run_at: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
@@ -155,6 +159,12 @@ pub enum PublishAuth {
 
 impl PublishSettings {
     pub(crate) fn validate(&self) -> Result<()> {
+        for point in &self.run_at {
+            ensure!(
+                GIT_EVENTS.contains(&point.as_str()),
+                "publish.run_at only accepts pre-commit, commit-msg and pre-push; use please publish to deliver runs at {point:?}"
+            );
+        }
         if let Some(key_env) = &self.key_env {
             let mut bytes = key_env.bytes();
             ensure!(

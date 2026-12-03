@@ -19,6 +19,7 @@ pub(super) fn request_token_from_github(
     url: &str,
     request_token: &str,
     gateway: &Uri,
+    timeout: Duration,
 ) -> Result<HeaderValue> {
     #[derive(Deserialize)]
     struct TokenResponse {
@@ -48,7 +49,7 @@ pub(super) fn request_token_from_github(
         .header("Accept", "application/json")
         .config()
         .https_only(true)
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()

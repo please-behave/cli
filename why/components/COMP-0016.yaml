@@ -1,7 +1,7 @@
 id: COMP-0016
 name: Gateway Delivery
 purpose: >-
-  Delivers saved verification evidence, registrations and reported facts to the gateway.
+  Delivers verification evidence, registrations and reported facts to the gateway.
 scope:
   - Selects the newest saved report and checks its eligibility for delivery.
   - Projects the attestation and derives the remote repository identity.
@@ -52,3 +52,4 @@ requirements:
   - REQ-0367
   - REQ-0368
   - REQ-0369
+  - REQ-0371

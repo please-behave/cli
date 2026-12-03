@@ -169,6 +169,7 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
     let (hook_context, _) =
         please::reconciliation::prepare(&project, invocation, at.as_deref(), false)?;
     let no_rules = project.checks.is_empty() && project.reviews.is_empty();
+    let publish = project.config.publish.clone();
     let report = please::verify_project_with_fail_fast(
         project,
         &Configured,
@@ -197,6 +198,18 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
         "{}",
         terminal::render_outcome(&report, report::milliseconds(started.elapsed()), color)
     );
+    if let Some(settings) = publish.filter(|settings| settings.run_at.contains(&report.plan.at))
+        && let Err(error) = please::publish::send_run(root, &settings, &report)
+    {
+        let warning = terminal::clean(&format!(
+            "Warning: could not deliver run attestation: {error:#}"
+        ));
+        let _ = writeln!(
+            stderr,
+            "{}",
+            terminal::paint(&warning, Tone::Warning, progress_color)
+        );
+    }
     Ok(report.overall.exit_code())
 }
 fn status(
@@ -310,7 +323,7 @@ fn execute(cli: Cli) -> Result<i32> {
             report: selected,
         } => status(&root, details, selected, color, cli.no_color),
         Words::Publish { gateway_url } => {
-            please::publish::send(&root, &gateway_url)?;
+            please::publish::send(&root, &please::publish::gateway_url(gateway_url)?)?;
             println!(
                 "{}",
                 terminal::paint("Attestation accepted.", Tone::Success, color)

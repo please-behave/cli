@@ -3,12 +3,16 @@ name: Minimal Attestation Projection
 area: reporting
 description: >-
   Please must send an attestation matching the gateway ingest contract with
-  the saved report version, commit, execution point, overall verdict and each
+  the report version, execution point, overall verdict and each
   result's run-scoped ID, kind and mapped status. It must project saved rule
   identities that fit the gateway contract, adding the version and digest
   together when both are available. Results without such an identity,
   including integrity results and results from older reports without rule
-  metadata, must omit the rule object. Captured result detail stays local.
+  metadata, must omit the rule object. The attestation must omit the commit
+  for pre-commit and commit-msg and otherwise use the saved HEAD when
+  available. It must include the opaque value of `PLEASE_AGENT` when it
+  contains 1 to 256 Unicode characters without NUL and omit the field
+  otherwise. Captured result detail stays local.
 rationale: >-
   The gateway needs portable run evidence without exposing local tools' output
   or review content.
@@ -16,3 +20,4 @@ decisions:
   - DEC-0033
   - why:DEC-0010
   - why:DEC-0011
+  - why:DEC-0029

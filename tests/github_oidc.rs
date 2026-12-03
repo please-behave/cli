@@ -3,6 +3,7 @@
 mod auth;
 
 use std::io::{Cursor, Read};
+use std::time::Duration;
 use ureq::{
     Agent, Error,
     unversioned::{
@@ -101,8 +102,14 @@ fn obtains_a_gateway_scoped_bearer() {
     let gateway = "https://Gateway.Example:8443/v1/attestations"
         .parse()
         .unwrap();
-    let result =
-        auth::request_token_from_github(&agent, ENDPOINT, REQUEST_TOKEN, &gateway).unwrap();
+    let result = auth::request_token_from_github(
+        &agent,
+        ENDPOINT,
+        REQUEST_TOKEN,
+        &gateway,
+        Duration::from_secs(30),
+    )
+    .unwrap();
     assert_eq!(result.to_str().unwrap(), format!("Bearer {ID_TOKEN}"));
     assert!(result.is_sensitive());
     assert!(auth::bearer(REQUEST_TOKEN).unwrap().is_sensitive());
@@ -121,8 +128,14 @@ fn rejects_unusable_responses_without_disclosing_credentials() {
         (200, r#"{"value":""}"#, "invalid GitHub OIDC token"),
     ] {
         let agent = token_endpoint(status, body);
-        let error =
-            auth::request_token_from_github(&agent, ENDPOINT, REQUEST_TOKEN, &gateway).unwrap_err();
+        let error = auth::request_token_from_github(
+            &agent,
+            ENDPOINT,
+            REQUEST_TOKEN,
+            &gateway,
+            Duration::from_secs(30),
+        )
+        .unwrap_err();
         let error = format!("{error:#}");
         assert!(error.contains(expected), "{error}");
         assert!(!error.contains(REQUEST_TOKEN) && !error.contains(ID_TOKEN));
