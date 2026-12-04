@@ -1000,7 +1000,7 @@ fn wait_for_git(command: &mut std::process::Command, bin: &Path) -> BlockedSync 
 }
 
 #[cfg(unix)]
-fn retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
+fn assert_retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
     use std::io::Read;
     let f = Fixture::new();
     f.imports(&[("repository", "main")]);
@@ -1041,7 +1041,7 @@ fn retrieval_deadline(operation: &str, seconds: u64, expected: &str) {
 #[test]
 fn retrieval_deadline_fails_synchronization() {
     // @verifies REQ-0205: a stalled remote Git operation fails at the published deadline.
-    retrieval_deadline(
+    assert_retrieval_deadline(
         "clone",
         please::limits::EXTERNAL_FETCH_TIMEOUT_SECONDS,
         "Git operation timed out",
@@ -1052,7 +1052,7 @@ fn retrieval_deadline_fails_synchronization() {
 #[test]
 fn local_git_deadline_fails_synchronization() {
     // @verifies REQ-0205: materialization is also bounded, without any remote service.
-    retrieval_deadline(
+    assert_retrieval_deadline(
         "read-tree",
         please::limits::EXTERNAL_GIT_TIMEOUT_SECONDS,
         "cannot materialize Git cache revision",
