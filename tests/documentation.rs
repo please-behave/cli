@@ -116,15 +116,11 @@ fn initialized_configuration_matches_project_and_rule_schemas() {
     assert!(config.publish.is_none());
     let schema = project_schema();
     config.publish = Some(config::PublishSettings {
-        auth: config::PublishAuth::ApiKey,
-        key_env: Some("PLEASE_GATEWAY_KEY".into()),
         repository: Some("example.invalid/owner/repo".into()),
         run_at: vec!["pre-commit".into(), "commit-msg".into(), "pre-push".into()],
     });
     project_contract(&schema, &config);
     config.publish = Some(config::PublishSettings {
-        auth: config::PublishAuth::GithubOidc,
-        key_env: None,
         repository: None,
         run_at: vec![],
     });
@@ -195,19 +191,22 @@ fn project_schema_and_loader_agree_on_types_bounds_and_unknown_fields() {
             "project = 'Example'\n[execution]\n[context]\n[execution_points]",
             true,
         ),
-        ("project = 'Example'\n[publish]", false),
+        ("project = 'Example'\n[publish]", true),
         ("project = 'Example'\n[publish]\nauth = 'api-key'", false),
-        ("project = 'Example'\n[publish]\nauth = 'github-oidc'", true),
+        (
+            "project = 'Example'\n[publish]\nauth = 'github-oidc'",
+            false,
+        ),
         (
             "project = 'Example'\n[publish]\nauth = 'unknown'\nkey_env = 'KEY'",
             false,
         ),
         (
             "project = 'Example'\n[publish]\nkey_env = 'PLEASE_GATEWAY_KEY'",
-            true,
+            false,
         ),
         (
-            "project = 'Example'\n[publish]\ngateway_url = 'https://gateway.example.invalid'\nkey_env = 'PLEASE_GATEWAY_KEY'",
+            "project = 'Example'\n[publish]\ngateway_url = 'https://gateway.example.invalid'",
             false,
         ),
         (
@@ -215,13 +214,10 @@ fn project_schema_and_loader_agree_on_types_bounds_and_unknown_fields() {
             false,
         ),
         (
-            "project = 'Example'\n[publish]\nkey_env = 'KEY'\nrepository = ' padded '",
+            "project = 'Example'\n[publish]\nrepository = ' padded '",
             false,
         ),
-        (
-            "project = 'Example'\n[publish]\nkey_env = 'KEY'\napi_key = 'fixture'",
-            false,
-        ),
+        ("project = 'Example'\n[publish]\napi_key = 'fixture'", false),
         ("project = 'Example'\nversion = 0", false),
         ("project = 'Example'\nschema_version = 0", false),
         ("project = 'Example'\nunknown = true", false),

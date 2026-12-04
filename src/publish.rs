@@ -1,6 +1,6 @@
 //! Projects verification reports onto the gateway ingest contract.
 use crate::{
-    config::{PublishAuth, PublishSettings},
+    config::{PublishSettings, RemovedPublishField},
     gateway, git_snapshot,
     report::{self, Item, Report, Status},
     rule_digest::RuleMetadata,
@@ -155,29 +155,38 @@ pub fn gateway_url(flag: Option<String>) -> Result<String> {
 
 pub fn send_run(root: &Path, settings: &PublishSettings, report: &Report) -> Result<()> {
     let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
+    let repository = gateway::repository(root, settings)?;
     deliver(
-        root,
-        settings,
         report,
+        &repository,
         endpoint,
         HOOK_DELIVERY_TIMEOUT,
-        |settings, endpoint| {
-            gateway::authorization_with_timeout(settings, endpoint, HOOK_DELIVERY_TIMEOUT)
-        },
+        agent().as_deref(),
+        |_| gateway::api_key_authorization(),
     )
 }
 
 pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
-    send_with_authorization(root, gateway_url, gateway::authorization)
+    send_with_authorization(
+        root,
+        gateway_url,
+        agent().as_deref(),
+        gateway::oidc_authorization,
+    )
 }
 
 pub(crate) fn send_with_authorization(
     root: &Path,
     gateway_url: &str,
-    authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
+    agent: Option<&str>,
+    authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/attestations")?;
     git_snapshot::require_root(root)?;
+    let settings = match gateway::settings(root) {
+        Err(error) if error.is::<RemovedPublishField>() => return Err(error),
+        settings => settings,
+    };
     let number = report::saved(root)?
         .last()
         .copied()
@@ -189,7 +198,6 @@ pub(crate) fn send_with_authorization(
         "saved report has no commit; create a commit and run please run again"
     );
 
-    let settings = gateway::settings(root);
     let (changes, _) = git_snapshot::compare_current(
         root,
         &report.snapshot,
@@ -204,45 +212,46 @@ pub(crate) fn send_with_authorization(
         changes.state
     );
 
+    let repository = gateway::repository(root, &settings?)?;
+    ensure!(
+        report.plan.scheduled.iter().all(|rule| {
+            rule.origin
+                .as_ref()
+                .is_some_and(|origin| origin.external.is_some())
+                || rule
+                    .rule_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.source.as_deref())
+                    .is_none_or(|source| source == repository)
+        }),
+        "saved report has a different local rule source; run please run again before publishing"
+    );
     deliver(
-        root,
-        &settings?,
         &report,
+        &repository,
         endpoint,
         gateway::DELIVERY_TIMEOUT,
+        agent,
         authorize,
     )
 }
 
+fn agent() -> Option<String> {
+    std::env::var("PLEASE_AGENT")
+        .ok()
+        .filter(|value| (1..=256).contains(&value.chars().count()) && !value.contains('\0'))
+}
+
 fn deliver(
-    root: &Path,
-    settings: &PublishSettings,
     report: &Report,
+    repository: &str,
     endpoint: Uri,
     timeout: Duration,
-    authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
+    agent: Option<&str>,
+    authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let repository = gateway::repository(root, settings)?;
-    if matches!(settings.auth, PublishAuth::GithubOidc) {
-        ensure!(
-            report.plan.scheduled.iter().all(|rule| {
-                rule.origin
-                    .as_ref()
-                    .is_some_and(|origin| origin.external.is_some())
-                    || rule
-                        .rule_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.source.as_deref())
-                        .is_none_or(|source| source == repository)
-            }),
-            "saved report has a different local rule source; run please run again before publishing"
-        );
-    }
-    let agent = std::env::var("PLEASE_AGENT")
-        .ok()
-        .filter(|value| (1..=256).contains(&value.chars().count()) && !value.contains('\0'));
-    let body = serde_json::to_vec(&attestation(report, &repository, agent.as_deref())?)?;
-    let authorization = authorize(settings, &endpoint)?;
+    let body = serde_json::to_vec(&attestation(report, repository, agent)?)?;
+    let authorization = authorize(&endpoint)?;
 
     let response =
         gateway::post_with_timeout(endpoint, authorization, &body, "attestation", timeout)?;

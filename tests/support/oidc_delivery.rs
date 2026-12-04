@@ -1,9 +1,6 @@
-#[path = "mod.rs"]
-mod support;
+use super::support;
 
-use crate::{
-    VerificationMode, adapter::Configured, config, gateway, publish, register, rule_digest,
-};
+use crate::{VerificationMode, adapter::Configured, config, publish, register, rule_digest};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -131,20 +128,10 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
         } else {
             format!("repository = {override_identity:?}\n")
         };
-        let settings = config::PublishSettings {
-            auth: config::PublishAuth::ApiKey,
-            key_env: Some("PLEASE_FIXTURE_KEY".into()),
-            repository: (!override_identity.is_empty()).then(|| override_identity.into()),
-            run_at: vec![],
-        };
-        assert_eq!(
-            gateway::repository(&root, &settings).unwrap(),
-            api_key_identity
-        );
         support::write(
             &root,
             ".please/config.toml",
-            &format!("project = 'Fixture'\n[publish]\nauth = 'github-oidc'\n{repository}"),
+            &format!("project = 'Fixture'\n[publish]\n{repository}"),
         );
         support::commit_all(&root);
         let mut report = crate::verify_project_at(
@@ -157,15 +144,14 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
         .unwrap();
         assert_eq!(report.overall, crate::report::Status::Pass);
 
-        let authorize = |settings: &config::PublishSettings, _: &ureq::http::Uri| {
-            assert!(matches!(settings.auth, config::PublishAuth::GithubOidc));
+        let authorize = |_: &ureq::http::Uri| {
             Ok(ureq::http::HeaderValue::from_str(&format!("Bearer {TOKEN}")).unwrap())
         };
         let registration = exchange("/v1/rule-registrations", 200, |url| {
             register::send_with_authorization(&root, url, |_| {}, authorize)
         });
         let attestation = exchange("/v1/attestations", 201, |url| {
-            publish::send_with_authorization(&root, url, authorize)
+            publish::send_with_authorization(&root, url, None, authorize)
         });
         let registered = &registration["rules"][0];
         let published = &attestation["results"][0]["rule"];
@@ -186,7 +172,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             report.results[0].rule_metadata = Some(old_metadata.clone());
             report.plan.scheduled[0].rule_metadata = Some(old_metadata);
             crate::report::write(&root, &report, 2).unwrap();
-            let error = publish::send_with_authorization(&root, "http://127.0.0.1", |_, _| {
+            let error = publish::send_with_authorization(&root, "http://127.0.0.1", None, |_| {
                 panic!("authorization must follow report validation")
             })
             .unwrap_err();

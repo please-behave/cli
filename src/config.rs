@@ -37,7 +37,11 @@ pub struct Config {
     pub context: ContextSettings,
     #[serde(default)]
     pub report: ReportSettings,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "publish_settings"
+    )]
     pub publish: Option<PublishSettings>,
     #[serde(default)]
     pub targets: Vec<DeploymentTarget>,
@@ -139,22 +143,43 @@ impl Default for ReportSettings {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishSettings {
-    #[serde(default)]
-    pub auth: PublishAuth,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub key_env: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
     #[serde(default)]
     pub run_at: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PublishAuth {
-    #[default]
-    ApiKey,
-    GithubOidc,
+#[derive(Debug)]
+pub(crate) struct RemovedPublishField(pub(crate) &'static str);
+
+impl RemovedPublishField {
+    pub(crate) const NAMES: [&str; 2] = ["auth", "key_env"];
+}
+
+impl std::fmt::Display for RemovedPublishField {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "unknown field `{}` in [publish]; remove auth and key_env. Automatic delivery uses PLEASE_GATEWAY_KEY and explicit commands use GitHub OIDC",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for RemovedPublishField {}
+
+fn publish_settings<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<PublishSettings>, D::Error> {
+    let Some(table) = Option::<toml::Table>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    for field in RemovedPublishField::NAMES {
+        if table.contains_key(field) {
+            return Err(serde::de::Error::custom(RemovedPublishField(field)));
+        }
+    }
+    table.try_into().map(Some).map_err(serde::de::Error::custom)
 }
 
 impl PublishSettings {
@@ -163,21 +188,6 @@ impl PublishSettings {
             ensure!(
                 GIT_EVENTS.contains(&point.as_str()),
                 "publish.run_at only accepts pre-commit, commit-msg and pre-push; use please publish to deliver runs at {point:?}"
-            );
-        }
-        if let Some(key_env) = &self.key_env {
-            let mut bytes = key_env.bytes();
-            ensure!(
-                bytes
-                    .next()
-                    .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
-                    && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
-                "publish.key_env must name an environment variable"
-            );
-        } else {
-            ensure!(
-                matches!(self.auth, PublishAuth::GithubOidc),
-                "publish.key_env is required for api-key authentication"
             );
         }
         if let Some(repository) = &self.repository {

@@ -2,11 +2,13 @@ id: REQ-0348
 name: Publish Uses a Remote Repository Identity
 area: configuration
 description: >-
-  Please must use the configured repository identity or the normalized network
-  Git origin host and path, and must refuse delivery when neither provides an
-  identity.
+  Please must use the configured repository identity or the network Git origin
+  host and path, and must refuse delivery when neither provides an identity.
+  Both automatic delivery and explicit publication must use the lowercase host
+  and path, including when a repository override supplies the identity.
 rationale: >-
   Recipients need a repository identifier that is portable across local
   checkouts.
 decisions:
   - DEC-0033
+  - why:DEC-0029

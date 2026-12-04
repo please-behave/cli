@@ -6,13 +6,13 @@ owner invokes it from CI. It has no execution point or Git hook and runs indepen
 of verification and attestation publication (why:DEC-0012).
 
 The command shares the [delivery settings and HTTP origin rules](../report/document.md#publishing-evidence)
-of `please publish`. The origin is required on every invocation. `[publish]`
-selects the authentication method and can override the
-repository identity derived from the network Git origin. The identity used for
+of `please publish`. The origin is required on every invocation. `[publish]` can
+override the repository identity derived from the network Git origin.
+Registration uses GitHub OIDC and requires `id-token: write`. The identity used for
 registration must be a normalized Git host and path that the gateway accepts.
 Redirects are disabled. Errors omit credentials, response bodies and URL details
 beyond the origin.
-With GitHub OIDC, the CLI uses the lowercase repository identity as the source
+The CLI uses the lowercase repository identity as the source
 for each rule and set before computing any rule digest. The gateway requires the source to match
 the workflow's repository.
 

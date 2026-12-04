@@ -120,13 +120,6 @@ run the same rules.
 | `please record deployment --gateway-url <URL> --target <name> --repository <identity> (--version <version> \| --commit <sha>)` | Report the version or full commit deployed to a registered target. |
 | `please help` | Show commands and options. |
 
-Gateway commands use `[publish].auth` in `.please/config.toml`.
-Set it to `"github-oidc"` in GitHub Actions with `id-token: write` to use
-the workflow's identity. GitHub OIDC lowercases the repository host and path
-including a `publish.repository` override. The resulting
-identity must match the workflow's repository. API-key authentication remains
-the default and preserves repository path case.
-
 `run` uses the `pre-push` execution point by default. Preview its selection
 without executing rules:
 

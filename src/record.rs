@@ -3,7 +3,7 @@ use crate::{config, gateway, git_snapshot, process, repository_identity};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::Path, time::Duration};
-use ureq::http::Response;
+use ureq::http::{HeaderValue, Response, Uri};
 
 const MAX_RECEIPT_BYTES: u64 = 1024;
 
@@ -49,6 +49,22 @@ pub fn release(
     version: &str,
     commit: Option<&str>,
 ) -> Result<&'static str> {
+    release_with_authorization(
+        root,
+        gateway_url,
+        version,
+        commit,
+        gateway::oidc_authorization,
+    )
+}
+
+pub(crate) fn release_with_authorization(
+    root: &Path,
+    gateway_url: &str,
+    version: &str,
+    commit: Option<&str>,
+    authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
+) -> Result<&'static str> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/facts/releases")?;
     ensure!(
         (1..=256).contains(&version.chars().count()) && !version.contains('\0'),
@@ -73,7 +89,7 @@ pub fn release(
         version,
         commit,
     })?;
-    let authorization = gateway::authorization(&settings, &endpoint)?;
+    let authorization = authorize(&endpoint)?;
     let response = gateway::post(endpoint, authorization, &body, "release fact")?;
     let status = response.status().as_u16();
     match status {
@@ -103,6 +119,26 @@ pub fn deployment(
     version: Option<&str>,
     commit: Option<&str>,
 ) -> Result<&'static str> {
+    deployment_with_authorization(
+        root,
+        gateway_url,
+        target,
+        repository,
+        version,
+        commit,
+        gateway::oidc_authorization,
+    )
+}
+
+pub(crate) fn deployment_with_authorization(
+    root: &Path,
+    gateway_url: &str,
+    target: &str,
+    repository: &str,
+    version: Option<&str>,
+    commit: Option<&str>,
+    authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
+) -> Result<&'static str> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/facts/deployments")?;
     ensure!(
         config::valid_target_name(target),
@@ -110,6 +146,7 @@ pub fn deployment(
     );
     let invalid_repository = "--repository must identify a deployed repository by its host and path (1 to 256 characters after normalization)";
     let repository = repository_identity::from_identity_or_remote(repository)
+        .map(|identity| identity.to_lowercase())
         .filter(|identity| identity.chars().count() <= 256)
         .context(invalid_repository)?;
     let revision = match (version, commit) {
@@ -130,13 +167,13 @@ pub fn deployment(
         _ => bail!("specify exactly one of --version and --commit"),
     };
     git_snapshot::require_root(root)?;
-    let settings = gateway::settings(root)?;
+    gateway::settings(root)?;
     let body = serde_json::to_vec(&Deployment {
         target,
         repository: &repository,
         revision,
     })?;
-    let authorization = gateway::authorization(&settings, &endpoint)?;
+    let authorization = authorize(&endpoint)?;
     let response = gateway::post(endpoint, authorization, &body, "deployment fact")?;
     let status = response.status().as_u16();
     match status {

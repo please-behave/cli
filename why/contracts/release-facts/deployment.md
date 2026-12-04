@@ -7,13 +7,14 @@ history.
 
 Supply the case-sensitive registered target name and the deployed software's
 repository as a normalized host/path identity or a network Git URL. The CLI
-normalizes URLs using the same rules as publishing. The normalized subject
-identity must contain 1 to 256 characters. A version must contain 1 to 256
+normalizes URLs using the same rules as publishing and lowercases the
+subject's host and path for both input forms. The normalized subject identity must contain 1 to 256 characters. A version must contain 1 to 256
 characters without NUL. A commit must contain exactly 40 or 64 ASCII hexadecimal
 characters. The command sends the selected version or commit as supplied.
 
 The command uses the shared [gateway origin and project settings](../configuration/project.md#publish-settings).
-The authenticated sender owns the target. The CLI validates the shared
+The command uses GitHub OIDC and requires `id-token: write`. The authenticated
+sender owns the target. The CLI validates the shared
 `publish.repository` setting when present and always takes the subject from
 `--repository`.
 

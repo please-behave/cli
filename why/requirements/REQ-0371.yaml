@@ -5,12 +5,15 @@ description: >-
   A run at an execution point selected in publish.run_at must attempt to
   send one attestation from its own report before the same process exits,
   including for unsuccessful verdicts. It must use PLEASE_GATEWAY_URL and
-  the configured authentication method. Missing delivery prerequisites,
-  rejection and transport failures must warn and preserve the run's exit
-  status. Network requests must use short timeouts and must not retry.
+  authenticate only with the API key from PLEASE_GATEWAY_KEY. The key must
+  be sent only in the bearer authorization header, and must not appear
+  in diagnostics, logs, reports or check and adapter environments.
+  Missing delivery prerequisites, rejection and transport failures must
+  warn and preserve the run's exit status. Network requests must use short timeouts and must not retry.
 rationale: >-
   Delivery during the run makes unsuccessful verification visible without
   making the outcome depend on the availability of the gateway.
 decisions:
   - DEC-0033
+  - DEC-0037
   - why:DEC-0029

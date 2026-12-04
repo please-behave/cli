@@ -84,20 +84,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [],
-      "if": {
-        "properties": { "auth": { "const": "github-oidc" } },
-        "required": ["auth"]
-      },
-      "else": { "required": ["key_env"] },
       "properties": {
-        "auth": {
-          "enum": ["api-key", "github-oidc"],
-          "default": "api-key"
-        },
-        "key_env": {
-          "type": "string",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-        },
         "repository": {
           "type": "string",
           "minLength": 1,

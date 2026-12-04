@@ -102,17 +102,16 @@ The optional `run_at` array defaults to empty. It accepts `pre-commit`,
 `commit-msg` and `pre-push`. Any other execution point is a configuration
 error. Use `please publish` to deliver reports from those points.
 
-`auth` selects `api-key` (the default) or `github-oidc`. Other values are
-configuration errors. With `api-key`, `key_env` is required and names the
-environment variable that supplies the API key. With `github-oidc`, no
-`key_env` is required. Credentials are acquired only for delivery.
+`auth` and `key_env` are rejected as unknown fields. Remove them when
+upgrading a configuration. Automatic hook delivery reads the API key from
+`PLEASE_GATEWAY_KEY`. The explicit delivery commands use GitHub OIDC and
+require `id-token: write`. Credentials are acquired only for delivery.
 
 An optional `repository` overrides derivation of the repository identity from
-Git's `origin` remote. With API-key authentication the override is used as
-written. With GitHub OIDC the CLI lowercases the host and path of the selected
-identity, and the gateway rejects delivery if the result differs from the
-workflow's repository. Changing these fields changes a governed file and
-requires a new run before publication.
+Git's `origin` remote. Delivery uses the lowercase host and path, including
+with an override. For repository-bound commands the gateway requires the
+identity to match the GitHub workflow's repository. Changing an override
+changes a governed file and requires a new run before publication.
 
 Deployment delivery takes the subject repository from its required
 `--repository` argument. The authenticated sender identifies the target owner.

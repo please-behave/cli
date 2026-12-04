@@ -201,12 +201,11 @@ The repository identity is the configured override or the host and path from
 Git's fetch URL for `origin`. Derivation from the URL lowercases the hostname
 and removes the transport scheme, user information, port, URL query and
 fragment, surrounding path slashes and a terminal `.git`. SCP-style locations
-are supported. A local origin requires an override. With API-key authentication
-the derived path keeps its case and an override is used as written. With
-GitHub OIDC the CLI lowercases the entire identity to match the gateway sender.
-Runs use that same identity for local rule metadata and its digest. If a saved
-report records a different source for a local rule, GitHub OIDC publication
-requires a new run to capture matching metadata.
+are supported. A local origin requires an override. Both delivery paths
+lowercase the host and path, including with an override. Runs configured for
+publication use that same identity for local rule metadata and its digest.
+If a saved report records a different source for a local rule, explicit
+publication requires a new run to capture matching metadata.
 
 `please publish` takes the gateway origin from `--gateway-url <URL>` or, if
 the flag is absent, from `PLEASE_GATEWAY_URL`. Automatic delivery reads
@@ -215,14 +214,16 @@ optional port and trailing slash. Credentials, paths other than `/`, queries
 and fragments are invalid. Diagnostics never include credentials or any
 part of the URL beyond the origin.
 
-Delivery uses a single POST to `/v1/attestations` on the supplied origin with
-bearer authorization using the [configured method](../configuration/project.md#publish-settings).
-For GitHub OIDC, the CLI requests a token over HTTPS from
+Delivery uses a single POST to `/v1/attestations` with bearer authorization.
+Automatic delivery reads the key from `PLEASE_GATEWAY_KEY`. The key stays
+out of check and adapter environments, reports, output and logs.
+Explicit publication uses GitHub OIDC and requests a token over HTTPS from
 `ACTIONS_ID_TOKEN_REQUEST_URL` with bearer authorization from
 `ACTIONS_ID_TOKEN_REQUEST_TOKEN`. The request has a timeout and follows no
 redirects. Its audience is the lowercase gateway scheme and authority, with
 any explicit port and no trailing slash. If either environment variable is
-missing or empty, the error names the workflow permission `id-token: write`.
+missing or empty, the error names the variable and the workflow permission
+`id-token: write`.
 Neither the workflow request credential nor the returned token is exposed
 in diagnostics or logs.
 

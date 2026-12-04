@@ -1,9 +1,13 @@
+// Compile the delivery implementation in this test crate so the mocked gateway
+// can use a synthetic OIDC bearer without adding a credential override to the CLI.
+include!("../src/lib.rs");
+
+#[path = "support/oidc_delivery.rs"]
+mod oidc_delivery_tests;
 mod support;
 
-use please::{
-    report::{self, Status},
-    rule_digest::{self, RuleSource},
-};
+use report::Status;
+use rule_digest::RuleSource;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::{
@@ -17,9 +21,10 @@ use std::{
 };
 use tempfile::TempDir;
 
-const KEY_NAME: &str = "PLEASE_ATTESTATION_TEST_KEY";
+const KEY_NAME: &str = "PLEASE_GATEWAY_KEY";
+const TOKEN: &str = "offline.oidc.token";
 const KEY: &str = "offline-test-bearer";
-const REGISTRATION_REPOSITORY: &str = "fixture.example/Owner/Repository";
+const REGISTRATION_REPOSITORY: &str = "fixture.example/owner/repository";
 const CHECK_DIRECTORY: &str = ".please/checks/check-fixture";
 const REVIEW_DIRECTORY: &str = "sets/core/reviews/review-fixture";
 const CHECK_RULE: &str = "id = 'check-fixture'\nversion = '1.0'\nname = 'Fixture check'\ndescription = 'Check'\nenabled = false\n[check]\ncommand = 'unused-check-command'\n";
@@ -55,6 +60,9 @@ fn cli_command(root: &Path, args: &[&str]) -> std::process::Command {
         .env("PLEASE_CHANGE_BASE", "HEAD")
         .env("NO_PROXY", "*")
         .env("no_proxy", "*")
+        .env_remove(KEY_NAME)
+        .env_remove("PLEASE_AGENT")
+        .env_remove("PLEASE_GATEWAY_URL")
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
     command
@@ -75,11 +83,7 @@ fn fixture(repository: Option<&str>) -> tempfile::TempDir {
     let path = root.path().join(".please/config.toml");
     let config = fs::read_to_string(&path).unwrap();
     let identity = repository.map_or_else(String::new, |value| format!("repository = {value:?}\n"));
-    fs::write(
-        path,
-        format!("{config}\n[publish]\nkey_env = '{KEY_NAME}'\n{identity}"),
-    )
-    .unwrap();
+    fs::write(path, format!("{config}\n[publish]\n{identity}")).unwrap();
     root
 }
 
@@ -112,10 +116,97 @@ fn exchange_delivery(
     endpoint: &'static str,
     reply: impl FnOnce(&Value) -> Vec<u8> + Send + 'static,
 ) -> (Output, Value) {
-    let url = gateway_url(listener);
-    let mut args = command.to_vec();
-    args.extend(["--gateway-url", &url]);
-    exchange_command(listener, cli_command(root, &args), status, endpoint, reply)
+    let server = listener.try_clone().unwrap();
+    server.set_nonblocking(true).unwrap();
+    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, TOKEN, reply));
+    let output = mock_delivery(root, command, &gateway_url(listener));
+    let body = request
+        .join()
+        .unwrap_or_else(|_| panic!("missing gateway request: {output:?}"));
+    assert_no_request(listener);
+    (output, body)
+}
+
+fn mock_delivery(root: &Path, command: &[&str], url: &str) -> Output {
+    use crate::cli::{Cli, Fact, Words};
+    use clap::Parser as _;
+    let root = root.canonicalize().unwrap();
+    let args = ["please"]
+        .into_iter()
+        .chain(command.iter().copied())
+        .chain(["--gateway-url", url]);
+    let command = Cli::try_parse_from(args).unwrap().command;
+    let authorize = |_: &ureq::http::Uri| {
+        let mut token = ureq::http::HeaderValue::from_str(&format!("Bearer {TOKEN}")).unwrap();
+        token.set_sensitive(true);
+        Ok(token)
+    };
+    let mut stdout = String::new();
+    let result = match command {
+        Words::Publish { .. } => {
+            crate::publish::send_with_authorization(&root, url, None, authorize)
+                .map(|()| "Attestation accepted.")
+        }
+        Words::Register { .. } => crate::register::send_with_authorization(
+            &root,
+            url,
+            |message| writeln!(stdout, "{message}").unwrap(),
+            authorize,
+        )
+        .map(|()| ""),
+        Words::Record {
+            fact: Fact::Release {
+                version, commit, ..
+            },
+        } => crate::record::release_with_authorization(
+            &root,
+            url,
+            &version,
+            commit.as_deref(),
+            authorize,
+        ),
+        Words::Record {
+            fact:
+                Fact::Deployment {
+                    target,
+                    repository,
+                    version,
+                    commit,
+                    ..
+                },
+        } => crate::record::deployment_with_authorization(
+            &root,
+            url,
+            &target,
+            &repository,
+            version.as_deref(),
+            commit.as_deref(),
+            authorize,
+        ),
+        _ => panic!("expected an explicit delivery command"),
+    };
+    let (code, stderr) = match result {
+        Ok(message) => {
+            stdout.push_str(message);
+            (0, Vec::new())
+        }
+        Err(error) => (2, format!("{error:#}").into_bytes()),
+    };
+    Output {
+        status: exit_status(code),
+        stdout: stdout.into_bytes(),
+        stderr,
+    }
+}
+
+#[cfg(unix)]
+fn exit_status(code: i32) -> std::process::ExitStatus {
+    std::os::unix::process::ExitStatusExt::from_raw(code << 8)
+}
+
+#[cfg(windows)]
+fn exit_status(code: u32) -> std::process::ExitStatus {
+    std::os::windows::process::ExitStatusExt::from_raw(code)
 }
 
 fn exchange_command(
@@ -127,9 +218,11 @@ fn exchange_command(
 ) -> (Output, Value) {
     let server = listener.try_clone().unwrap();
     server.set_nonblocking(true).unwrap();
-    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, reply));
+    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, KEY, reply));
     let output = command.env(KEY_NAME, KEY).output().unwrap();
-    let body = request.join().unwrap();
+    let body = request
+        .join()
+        .unwrap_or_else(|_| panic!("missing gateway request: {output:?}"));
     assert_no_request(listener);
     (output, body)
 }
@@ -138,6 +231,7 @@ fn answer_delivery(
     server: &TcpListener,
     status: u16,
     endpoint: &str,
+    credential: &str,
     reply: impl FnOnce(&Value) -> Vec<u8>,
 ) -> Value {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -169,18 +263,18 @@ fn answer_delivery(
         let (name, value) = line.split_once(':').unwrap();
         match name.to_ascii_lowercase().as_str() {
             "authorization" => {
-                assert_eq!(value.trim(), format!("Bearer {KEY}"));
+                assert_eq!(value.trim(), format!("Bearer {credential}"));
                 authorization = true;
             }
             "content-type" => json_content = value.trim() == "application/json",
             "content-length" => length = Some(value.trim().parse::<usize>().unwrap()),
-            _ => assert!(!value.contains(KEY)),
+            _ => assert!(!value.contains(credential)),
         }
     }
     assert!(authorization && json_content);
     let mut body = vec![0; length.unwrap()];
     request.read_exact(&mut body).unwrap();
-    assert!(!String::from_utf8_lossy(&body).contains(KEY));
+    assert!(!String::from_utf8_lossy(&body).contains(credential));
     let document = serde_json::from_slice(&body).unwrap();
     let response_body = reply(&document);
     // Even adversarial response bodies and redirect locations must stay out of diagnostics.
@@ -252,7 +346,7 @@ fn records_release_facts_without_a_saved_report() {
         assert_eq!(
             document,
             json!({
-                "repository": "example.org/Owner/Repo",
+                "repository": "example.org/owner/repo",
                 "version": version,
                 "commit": commit.unwrap_or_else(|| head.trim()),
             })
@@ -297,7 +391,7 @@ fn release_errors_use_publish_exit_codes() {
     assert_output(
         &cli(root.path(), &args, None),
         2,
-        "API key environment variable",
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
     );
     assert_no_request(&listener);
 
@@ -323,12 +417,23 @@ fn release_errors_use_publish_exit_codes() {
             move |_| receipt.as_bytes().to_vec(),
         );
         assert_output(&output, 2, message);
-        assert_eq!(document["repository"], "example.org/Configured/Repo");
+        assert_eq!(document["repository"], "example.org/configured/repo");
     }
 
     drop(listener);
     assert_output(
-        &cli(root.path(), &args, Some(KEY)),
+        &mock_delivery(
+            root.path(),
+            &[
+                "record",
+                "release",
+                "--version",
+                "Build",
+                "--commit",
+                &commit,
+            ],
+            &url,
+        ),
         2,
         "could not reach the release fact gateway",
     );
@@ -397,7 +502,7 @@ fn records_deployment_facts_with_versions_and_full_commits() {
         assert_output(&output, code, message);
         let mut expected = json!({
             "target": "Prod.eu-1",
-            "repository": "software.example/Team/Application",
+            "repository": "software.example/team/application",
         });
         expected[flag.trim_start_matches("--")] = json!(revision);
         assert_eq!(document, expected);
@@ -498,7 +603,7 @@ fn deployment_errors_use_gateway_exit_codes() {
     assert_output(
         &cli(root.path(), &valid, None),
         2,
-        "API key environment variable",
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
     );
     assert_no_request(&listener);
 
@@ -538,14 +643,27 @@ fn deployment_errors_use_gateway_exit_codes() {
     }
     drop(listener);
     assert_output(
-        &cli(root.path(), &valid, Some(KEY)),
+        &mock_delivery(
+            root.path(),
+            &[
+                "record",
+                "deployment",
+                "--target",
+                "Prod",
+                "--repository",
+                "example.org/Team/Software",
+                "--version",
+                "Build",
+            ],
+            &url,
+        ),
         2,
         "could not reach the deployment fact gateway",
     );
 }
 
 #[test]
-// @verifies REQ-0349, REQ-0358: gateway commands select OIDC without an API key and require HTTPS.
+// @verifies REQ-0358: gateway commands select OIDC without an API key and require HTTPS.
 fn oidc_delivery_requires_workflow_permission_and_a_secure_token_endpoint() {
     const URL_ENV: &str = "ACTIONS_ID_TOKEN_REQUEST_URL";
     const TOKEN_ENV: &str = "ACTIONS_ID_TOKEN_REQUEST_TOKEN";
@@ -554,14 +672,6 @@ fn oidc_delivery_requires_workflow_permission_and_a_secure_token_endpoint() {
     let url = gateway_url(&listener);
     let root = registration_fixture();
     let project = root.path();
-    let config_path = project.join(".please/config.toml");
-    let config = fs::read_to_string(&config_path).unwrap();
-    fs::write(
-        config_path,
-        config.replace(&format!("key_env = '{KEY_NAME}'"), "auth = 'github-oidc'"),
-    )
-    .unwrap();
-    support::commit_all(project);
     run(project, 0);
 
     for command in [
@@ -583,6 +693,7 @@ fn oidc_delivery_requires_workflow_permission_and_a_secure_token_endpoint() {
         args.extend(["--gateway-url", &url]);
         for (provided, missing) in [(TOKEN_ENV, URL_ENV), (URL_ENV, TOKEN_ENV)] {
             let output = cli_command(project, &args)
+                .env(KEY_NAME, KEY)
                 .env(provided, &url)
                 .output()
                 .unwrap();
@@ -590,6 +701,7 @@ fn oidc_delivery_requires_workflow_permission_and_a_secure_token_endpoint() {
             assert_output(&output, 2, missing);
         }
         let output = cli_command(project, &args)
+            .env(KEY_NAME, KEY)
             .env(URL_ENV, format!("{url}/{KEY}"))
             .env(TOKEN_ENV, KEY)
             .output()
@@ -615,9 +727,7 @@ fn registration_fixture() -> tempfile::TempDir {
     support::write(
         project,
         ".please/config.toml",
-        &format!(
-            "project = 'Fixture'\n[publish]\nkey_env = '{KEY_NAME}'\nrepository = '{REGISTRATION_REPOSITORY}'\n"
-        ),
+        &format!("project = 'Fixture'\n[publish]\nrepository = '{REGISTRATION_REPOSITORY}'\n"),
     );
     for (directory, definition) in [
         (CHECK_DIRECTORY, CHECK_RULE),
@@ -744,24 +854,20 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
             {"outcome": "created", "digest": review},
         ]});
         let worker = thread::spawn(move || {
-            let rules = answer_delivery(&server, 200, "/v1/rule-registrations", |_| {
+            let rules = answer_delivery(&server, 200, "/v1/rule-registrations", TOKEN, |_| {
                 serde_json::to_vec(&rule_outcomes).unwrap()
             });
-            let sets = answer_delivery(&server, 200, "/v1/rule-set-registrations", |_| {
+            let sets = answer_delivery(&server, 200, "/v1/rule-set-registrations", TOKEN, |_| {
                 serde_json::to_vec(&json!({"outcomes": outcomes})).unwrap()
             });
             let targets = valid_set_receipt.then(|| {
-                answer_delivery(&server, 200, "/v1/target-registrations", |_| {
+                answer_delivery(&server, 200, "/v1/target-registrations", TOKEN, |_| {
                     br#"{"outcomes":[{"name":"Prod.eu_1-west","outcome":"created"}]}"#.to_vec()
                 })
             });
             (rules, sets, targets)
         });
-        let output = cli(
-            project,
-            &["register", "--gateway-url", &gateway_url(&listener)],
-            Some(KEY),
-        );
+        let output = mock_delivery(project, &["register"], &gateway_url(&listener));
         let (rules, sets, targets) = worker.join().unwrap();
         assert_no_request(&listener);
         for message in messages {
@@ -807,9 +913,8 @@ fn registers_targets_without_rules_and_rejects_invalid_receipts() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path();
     git(project, &["init", "--quiet"]);
-    let config = format!(
-        "project = 'Fixture'\n[publish]\nkey_env = '{KEY_NAME}'\nrepository = '{REGISTRATION_REPOSITORY}'\n"
-    );
+    let config =
+        format!("project = 'Fixture'\n[publish]\nrepository = '{REGISTRATION_REPOSITORY}'\n");
     support::write(project, ".please/config.toml", &config);
     support::commit_all(project);
     let listener = listen();
@@ -864,7 +969,11 @@ fn registers_targets_without_rules_and_rejects_invalid_receipts() {
         "registration gateway rejected the registration document",
     );
     drop(listener);
-    assert_output(&invoke(), 2, "could not reach the registration gateway");
+    assert_output(
+        &mock_delivery(project, &["register"], &url),
+        2,
+        "could not reach the registration gateway",
+    );
 }
 
 #[test]
@@ -1075,7 +1184,7 @@ fn registration_errors_do_not_expose_credentials_or_follow_redirects() {
     assert_output(
         &cli(project, &["register", "--gateway-url", &url], None),
         2,
-        "API key environment variable is unset",
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
     );
     assert_no_request(&listener);
     for (status, message) in [
@@ -1102,7 +1211,7 @@ fn registration_errors_do_not_expose_credentials_or_follow_redirects() {
 
     drop(listener);
     assert_output(
-        &cli(project, &["register", "--gateway-url", &url], Some(KEY)),
+        &mock_delivery(project, &["register"], &url),
         2,
         "could not reach the registration gateway",
     );
@@ -1112,11 +1221,67 @@ fn assert_output(output: &Output, code: i32, message: &str) {
     assert_eq!(output.status.code(), Some(code), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!stdout.contains(KEY) && !stderr.contains(KEY));
+    for credential in [KEY, TOKEN] {
+        assert!(!stdout.contains(credential) && !stderr.contains(credential));
+    }
     assert!(
         stdout.contains(message) || stderr.contains(message),
         "{output:?}"
     );
+}
+
+#[test]
+// @verifies REQ-0349: removed authentication settings identify the migration without exposing values.
+fn rejects_removed_publish_credentials_with_migration_guidance() {
+    let root = fixture(Some("fixture.example/owner/repo"));
+    let project = root.path();
+    let config = fs::read_to_string(project.join(".please/config.toml")).unwrap();
+    let listener = listen();
+    let url = gateway_url(&listener);
+    for field in ["auth", "key_env"] {
+        support::write(
+            project,
+            ".please/config.toml",
+            &format!("{config}\n{field} = '{KEY}'\n"),
+        );
+        for command in [
+            &["run", "--plan", "--at", "check"][..],
+            &["publish", "--gateway-url", &url],
+            &["register", "--gateway-url", &url],
+            &[
+                "record",
+                "release",
+                "--version",
+                "v1",
+                "--commit",
+                &"ab".repeat(20),
+                "--gateway-url",
+                &url,
+            ],
+            &[
+                "record",
+                "deployment",
+                "--target",
+                "prod",
+                "--repository",
+                "fixture.example/owner/repo",
+                "--version",
+                "v1",
+                "--gateway-url",
+                &url,
+            ],
+        ] {
+            let output = cli(project, command, None);
+            assert_output(&output, 2, &format!("unknown field `{field}` in [publish]"));
+            assert_output(&output, 2, "remove auth and key_env");
+            assert_output(
+                &output,
+                2,
+                "Automatic delivery uses PLEASE_GATEWAY_KEY and explicit commands use GitHub OIDC",
+            );
+        }
+    }
+    assert_no_request(&listener);
 }
 
 #[test]
@@ -1145,43 +1310,41 @@ fn requires_a_gateway_argument_and_rejects_a_configured_gateway() {
 }
 
 #[test]
-// @verifies REQ-0345, REQ-0346: explicit publication accepts the environment origin and a valid agent.
+// @verifies REQ-0345: the gateway flag takes precedence over the environment.
 fn publishes_with_environment_origin_and_flag_precedence() {
     let listener = listen();
-    let unused = listen();
     let root = fixture(Some("fixture.example/owner/repo"));
     support::commit_all(root.path());
     run(root.path(), 0);
 
     let url = gateway_url(&listener);
-    let agent = "é".repeat(256);
-    let mut command = cli_command(root.path(), &["publish"]);
-    command
+    let output = cli_command(root.path(), &["publish"])
         .env("PLEASE_GATEWAY_URL", &url)
-        .env("PLEASE_AGENT", &agent);
-    let (output, document) =
-        exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
-    assert_output(&output, 0, "Attestation accepted");
-    assert_eq!(document["agent"], agent);
+        .output()
+        .unwrap();
+    assert_output(
+        &output,
+        2,
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
+    );
 
-    for invalid_agent in [String::new(), "é".repeat(257)] {
-        let mut command = cli_command(root.path(), &["publish", "--gateway-url", &url]);
-        command
-            .env("PLEASE_GATEWAY_URL", gateway_url(&unused))
-            .env("PLEASE_AGENT", invalid_agent);
-        let (output, document) =
-            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
-        assert_output(&output, 0, "Attestation accepted");
-        assert!(document.get("agent").is_none());
-    }
-    assert_no_request(&unused);
+    let output = cli_command(root.path(), &["publish", "--gateway-url", &url])
+        .env("PLEASE_GATEWAY_URL", "invalid gateway")
+        .output()
+        .unwrap();
+    assert_output(
+        &output,
+        2,
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
+    );
+    assert_no_request(&listener);
 }
 
 #[test]
-// @verifies REQ-0370, REQ-0371, REQ-0346: selected hook points deliver their own PASS and FAIL results with appropriate commit attribution.
+// @verifies REQ-0370, REQ-0371, REQ-0346, REQ-0348, REQ-0162: selected hook points deliver their own results and keep the key out of checks.
 fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
     let listener = listen();
-    let project = fixture(Some("fixture.example/owner/repo"));
+    let project = fixture(Some("Fixture.Example/Owner/Repo"));
     let root = project.path();
     let url = gateway_url(&listener);
     let config = fs::read_to_string(root.join(".please/config.toml")).unwrap();
@@ -1190,7 +1353,12 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         ".please/config.toml",
         &format!("{config}\nrun_at = ['pre-commit', 'commit-msg', 'pre-push']\n"),
     );
-    support::check(root, "passing", &["pre-commit", "pre-push"], "exit 0\n");
+    support::check(
+        root,
+        "passing",
+        &["pre-commit", "pre-push"],
+        "test -z \"${PLEASE_GATEWAY_KEY+x}\"\n",
+    );
     support::check(root, "failing", &["commit-msg"], "exit 1\n");
     fs::remove_dir_all(root.join(".please/checks/always-ok")).unwrap();
     support::commit_all(root);
@@ -1204,16 +1372,27 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         let mut command = cli_command(root, &["run", "--at", point]);
         command
             .env("PLEASE_GATEWAY_URL", &url)
+            .env("ACTIONS_ID_TOKEN_REQUEST_URL", "https://127.0.0.1:1/token")
             .env("PLEASE_AGENT", "fixture-agent");
         let (output, document) =
             exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
         assert_output(&output, expected_code, verdict);
         assert_eq!(document["execution_points"], json!([point]));
+        assert_eq!(document["repository"], "fixture.example/owner/repo");
+        let saved_report = fs::read_to_string(root.join(format!(
+            ".please/reports/{}.json",
+            report::read(root).unwrap().number
+        )))
+        .unwrap();
+        assert!(!saved_report.contains(KEY));
         assert_eq!(document["agent"], "fixture-agent");
         assert_eq!(document["overall"], verdict);
         assert_eq!(
             document["results"],
-            json!([{"id": rule, "kind": "check", "status": verdict}])
+            json!([{
+                "id": rule, "kind": "check", "status": verdict,
+                "rule": {"id": rule, "path": format!(".please/checks/{rule}"), "source": "fixture.example/owner/repo"}
+            }])
         );
         let saved = report::read(root).unwrap();
         assert!(saved.snapshot.head.is_some());
@@ -1228,6 +1407,17 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         let mut expected = document;
         expected.as_object_mut().unwrap().remove("agent");
         assert_eq!(repeated, expected);
+    }
+
+    for invalid_agent in [String::new(), "é".repeat(257)] {
+        let mut command = cli_command(root, &["run", "--at", "pre-push"]);
+        command
+            .env("PLEASE_GATEWAY_URL", &url)
+            .env("PLEASE_AGENT", invalid_agent);
+        let (output, document) =
+            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+        assert_output(&output, 0, "PASS");
+        assert!(document.get("agent").is_none());
     }
 
     let output = cli(root, &["run", "--at", "pre-commit"], None);
@@ -1269,7 +1459,11 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
     assert_output(&output, 1, "Warning: could not deliver run attestation");
     assert_output(&output, 1, "PLEASE_GATEWAY_URL");
     let output = invoke("pre-push").output().unwrap();
-    assert_output(&output, 1, "API key environment variable is unset");
+    assert_output(
+        &output,
+        1,
+        "API key environment variable PLEASE_GATEWAY_KEY is unset",
+    );
     assert_no_request(&listener);
 
     let (output, _) = exchange_command(
@@ -1373,13 +1567,13 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
             "overall": "FAIL",
             "results": [
                 {"id": "failing", "kind": "check", "status": "FAIL", "rule": {
-                    "source": "example.invalid/other/repo", "path": ".please/checks/failing", "id": "failing"
+                    "source": "fixture.example/owner/repo", "path": ".please/checks/failing", "id": "failing"
                 }},
                 {"id": "passing", "kind": "check", "status": "PASS", "rule": {
-                    "source": "example.invalid/other/repo", "path": ".please/checks/passing", "id": "passing"
+                    "source": "fixture.example/owner/repo", "path": ".please/checks/passing", "id": "passing"
                 }},
                 {"id": "advisory", "kind": "review", "status": "NOT_RUN", "rule": {
-                    "source": "example.invalid/other/repo", "path": ".please/reviews/advisory", "id": "advisory"
+                    "source": "fixture.example/owner/repo", "path": ".please/reviews/advisory", "id": "advisory"
                 }},
             ],
         })
@@ -1475,7 +1669,7 @@ fn expected_results(items: &[report::Item], published: &Value) -> Vec<Value> {
         match item.id.as_str() {
             "unversioned" | "no-knowledge" => {
                 let identity = json!({
-                    "source": "project.example.invalid/Owner/Project",
+                    "source": "project.example.invalid/owner/project",
                     "path": format!(".please/checks/{}", item.id),
                     "id": item.id,
                 });
@@ -1614,28 +1808,18 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     )
     .unwrap();
 
-    // Publication uses the persisted rule source even if the Git origin changed.
-    git(
-        project,
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "git@new.example.invalid:Owner/Project.git",
-        ],
-    );
     let (output, attestation) = exchange(&listen(), project, 201);
     assert_output(&output, 0, "Attestation accepted");
     assert_eq!(
         attestation["repository"],
-        "new.example.invalid/Owner/Project"
+        "project.example.invalid/owner/project"
     );
     assert_eq!(attestation["results"], json!(expected_results));
     assert_eq!(
         attestation["rule_sets"],
         json!([
             {
-                "source": "project.example.invalid/Owner/Project",
+                "source": "project.example.invalid/owner/project",
                 "path": ".please/rule-sets",
                 "id": "local",
                 "version": "1.2",
@@ -1650,6 +1834,19 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
             },
         ])
     );
+    let listener = listen();
+    git(
+        project,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@new.example.invalid:Owner/Project.git",
+        ],
+    );
+    let output = publish(project, &gateway_url(&listener), Some(KEY));
+    assert_output(&output, 2, "saved report has a different local rule source");
+    assert_no_request(&listener);
 }
 
 #[test]
@@ -1658,37 +1855,53 @@ fn derives_repository_from_multiple_git_remote_forms() {
     let listener = listen();
     let root = fixture(None);
     let url = gateway_url(&listener);
+    let config_path = root.path().join(".please/config.toml");
+    let config = fs::read_to_string(&config_path).unwrap();
+    fs::write(config_path, format!("{config}\nrun_at = ['pre-push']\n")).unwrap();
     support::commit_all(root.path());
-    run(root.path(), 0);
+    let output = cli(root.path(), &["sync", "--yes"], None);
+    assert!(output.status.success(), "{output:?}");
+
     for (remote, identity) in [
-        ("git@GitHub.COM:Owner/Repo.git", "github.com/Owner/Repo"),
+        ("git@GitHub.COM:Owner/Repo.git", "github.com/owner/repo"),
+        (
+            "git@Example.COM:Owner/Änderung.git",
+            "example.com/owner/änderung",
+        ),
         (
             "ssh://git@github.com:2222/Owner/Repo.git/",
-            "github.com/Owner/Repo",
+            "github.com/owner/repo",
         ),
         (
             "https://user:password@github.com:8443/Owner/Repo.git",
-            "github.com/Owner/Repo",
+            "github.com/owner/repo",
         ),
         (
             "git://github.com:9418/Owner/Repo.git",
-            "github.com/Owner/Repo",
+            "github.com/owner/repo",
         ),
         (
             "ssh://git@[2001:db8::1]:2222/Owner/Repo.git",
-            "[2001:db8::1]/Owner/Repo",
+            "[2001:db8::1]/owner/repo",
         ),
         (
             "git@[2001:db8::1]:Owner/Repo.git",
-            "[2001:db8::1]/Owner/Repo",
+            "[2001:db8::1]/owner/repo",
         ),
     ] {
         git(
             root.path(),
             &["config", "--local", "remote.origin.url", remote],
         );
+        run(root.path(), 0);
         let (output, body) = exchange(&listener, root.path(), 201);
         assert_output(&output, 0, "Attestation accepted");
+        assert_eq!(body["repository"], identity);
+        let mut command = cli_command(root.path(), &["run", "--at", "pre-push"]);
+        command.env("PLEASE_GATEWAY_URL", &url);
+        let (output, body) =
+            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+        assert_output(&output, 0, "PASS");
         assert_eq!(body["repository"], identity);
     }
     for local in [
@@ -1718,7 +1931,7 @@ fn derives_repository_from_multiple_git_remote_forms() {
 }
 
 #[test]
-// @verifies REQ-0347, REQ-0349: saved HEAD, current files and a usable environment key precede any request.
+// @verifies REQ-0347, REQ-0358: saved HEAD, current files and workflow credentials precede any request.
 fn rejects_unavailable_or_stale_evidence_and_credentials_before_delivery() {
     let listener = listen();
     let root = fixture(Some("fixture.example/owner/repo"));
@@ -1730,10 +1943,16 @@ fn rejects_unavailable_or_stale_evidence_and_credentials_before_delivery() {
     support::commit_all(root.path());
     run(root.path(), 0);
 
-    assert_output(&publish(None), 2, "environment variable is unset");
-    assert_output(&publish(Some("")), 2, "environment variable is unset");
-    let invalid_key = format!("{KEY}\ninvalid");
-    assert_output(&publish(Some(&invalid_key)), 2, "API key is invalid");
+    assert_output(
+        &publish(None),
+        2,
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
+    );
+    assert_output(
+        &publish(Some(KEY)),
+        2,
+        "GitHub OIDC requires ACTIONS_ID_TOKEN_REQUEST_URL",
+    );
 
     support::write(root.path(), "untracked.txt", "changed");
     assert_output(&cli(root.path(), &["status"], None), 1, "STALE");
@@ -1751,7 +1970,7 @@ fn rejects_unavailable_or_stale_evidence_and_credentials_before_delivery() {
 }
 
 #[test]
-// @verifies REQ-0349, REQ-0350: distinguish delivery failures without echoing a credential or response body.
+// @verifies REQ-0350: distinguish delivery failures without echoing a credential or response body.
 fn reports_delivery_failures_without_exposing_credentials() {
     let listener = listen();
     let root = fixture(Some("fixture.example/owner/repo"));
@@ -1777,7 +1996,7 @@ fn reports_delivery_failures_without_exposing_credentials() {
     }
     let url = gateway_url(&listener);
     drop(listener);
-    let output = publish(root.path(), &url, Some(KEY));
+    let output = mock_delivery(root.path(), &["publish"], &url);
     assert_output(&output, 2, "could not reach the attestation gateway");
     assert_eq!(fs::read(&path).unwrap(), saved);
 }

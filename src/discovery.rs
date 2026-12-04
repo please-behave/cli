@@ -240,6 +240,12 @@ pub(crate) fn document<T: serde::de::DeserializeOwned>(root: &Path, path: &Path)
 
 pub(crate) fn parse_document<T: serde::de::DeserializeOwned>(text: &str, path: &Path) -> Result<T> {
     toml::from_str(text).map_err(|e: toml::de::Error| {
+        for field in config::RemovedPublishField::NAMES {
+            let removed = config::RemovedPublishField(field);
+            if e.message() == removed.to_string() {
+                return anyhow::Error::new(removed).context(format!("invalid {}", path.display()));
+            }
+        }
         anyhow::anyhow!("invalid {}: {}", path.display(), e.message())
     })
 }

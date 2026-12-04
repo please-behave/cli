@@ -450,6 +450,7 @@ print(json.dumps({"protocol_version": 1, "reason": "Parameters delivered", "find
         .current_dir(root.path())
         .env("PATH", path)
         .env("PLEASE_EXECUTION_POINT", "spoofed")
+        .env("PLEASE_GATEWAY_KEY", "synthetic-gateway-key")
         .env("PLEASE_PARAM_UNDECLARED", "secret")
         .env("PLEASE_PARAM_OPTIONAL", "secret")
         .env("PLEASE_PARAM_FILE", "wrong")

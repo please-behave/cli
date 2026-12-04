@@ -1,0 +1,15 @@
+id: DEC-0037
+name: Gateway Credentials Follow the Delivery Path
+context: >-
+  Developer and agent environments use API keys for Git-hook attestations.
+  CI evidence and facts require a verified sender (why:DEC-0030).
+decision: >-
+  Automatic hook delivery reads its API key from the fixed PLEASE_GATEWAY_KEY
+  environment variable. Explicit delivery commands use GitHub OIDC. Project
+  configuration offers no way to select the method or the credential source.
+rationale: >-
+  A repository setting must not select a secret from the environment of the
+  developer or agent. GitHub OIDC binds explicit submissions to the workflow
+  identity without a shared secret.
+supersedes:
+  - DEC-0036

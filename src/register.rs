@@ -3,7 +3,7 @@ mod sets;
 mod targets;
 
 use crate::{
-    config::{self, PublishAuth, PublishSettings, RuleDefinition},
+    config::{self, RuleDefinition},
     discovery, gateway,
     git_snapshot::{self, git},
     limits::{MAX_INSTRUCTION_BYTES, MAX_METADATA_BYTES},
@@ -53,14 +53,14 @@ enum State {
 }
 
 pub fn send(root: &Path, gateway_url: &str, show: impl FnMut(&str)) -> Result<()> {
-    send_with_authorization(root, gateway_url, show, gateway::authorization)
+    send_with_authorization(root, gateway_url, show, gateway::oidc_authorization)
 }
 
 pub(crate) fn send_with_authorization(
     root: &Path,
     gateway_url: &str,
     mut show: impl FnMut(&str),
-    authorize: impl FnOnce(&PublishSettings, &Uri) -> Result<HeaderValue>,
+    authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/rule-registrations")?;
     git_snapshot::require_root(root)?;
@@ -69,10 +69,6 @@ pub(crate) fn send_with_authorization(
     let settings = gateway::settings_from(&config)?;
     let source = gateway::repository(root, &settings)?;
     validate_source(&source)?;
-    let api_key = match settings.auth {
-        PublishAuth::ApiKey => Some(gateway::api_key_authorization(&settings)?),
-        PublishAuth::GithubOidc => None,
-    };
     let head = head(root)?;
     let tree = git_text(root, &["ls-tree", "-rz", "--full-tree", &head])
         .context("cannot enumerate files in the registration commit")?;
@@ -120,10 +116,7 @@ pub(crate) fn send_with_authorization(
     let targets_body = targets::prepare(&config.targets)
         .context("cannot prepare deployment target registration batch")?;
     require_clean_inputs(root, &directories, &set_paths, &head)?;
-    let authorization = match api_key {
-        Some(header) => header,
-        None => authorize(&settings, &endpoint)?,
-    };
+    let authorization = authorize(&endpoint)?;
     let mut rules_failed = false;
     if !members.is_empty() {
         let receipt = post(

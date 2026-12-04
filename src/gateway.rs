@@ -2,7 +2,7 @@
 mod auth;
 
 use crate::{
-    config::{self, Config, PublishAuth, PublishSettings},
+    config::{self, Config, PublishSettings, RemovedPublishField},
     discovery, repository_identity,
 };
 use anyhow::{Context, Result, ensure};
@@ -41,8 +41,12 @@ pub(crate) fn settings(root: &Path) -> Result<PublishSettings> {
 }
 
 pub(crate) fn project_config(root: &Path) -> Result<Config> {
-    discovery::document(root, &config::path("config.toml")).map_err(|_| {
-        anyhow::anyhow!("cannot read .please/config.toml; check the project configuration")
+    discovery::document(root, &config::path("config.toml")).map_err(|error| {
+        if error.is::<RemovedPublishField>() {
+            error
+        } else {
+            anyhow::anyhow!("cannot read .please/config.toml; check the project configuration")
+        }
     })
 }
 
@@ -60,46 +64,27 @@ pub(crate) fn repository(root: &Path, settings: &PublishSettings) -> Result<Stri
         .context("cannot determine repository identity; set a network Git remote named origin or publish.repository")
 }
 
-pub(crate) fn authorization(settings: &PublishSettings, endpoint: &Uri) -> Result<HeaderValue> {
-    authorization_with_timeout(settings, endpoint, DELIVERY_TIMEOUT)
+pub(crate) fn oidc_authorization(endpoint: &Uri) -> Result<HeaderValue> {
+    let request_value = |name| {
+        std::env::var(name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .with_context(|| {
+                format!("GitHub OIDC requires {name}; grant id-token: write in the workflow")
+            })
+    };
+    let url = request_value("ACTIONS_ID_TOKEN_REQUEST_URL")?;
+    let request_token = request_value("ACTIONS_ID_TOKEN_REQUEST_TOKEN")?;
+    let agent = ureq::Agent::new_with_defaults();
+    auth::request_token_from_github(&agent, &url, &request_token, endpoint, DELIVERY_TIMEOUT)
 }
 
-pub(crate) fn authorization_with_timeout(
-    settings: &PublishSettings,
-    endpoint: &Uri,
-    timeout: Duration,
-) -> Result<HeaderValue> {
-    match settings.auth {
-        PublishAuth::ApiKey => api_key_authorization(settings),
-        PublishAuth::GithubOidc => {
-            let request_value = |name| {
-                std::env::var(name)
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .with_context(|| {
-                        format!(
-                            "GitHub OIDC requires {name}; grant id-token: write in the workflow"
-                        )
-                    })
-            };
-            let url = request_value("ACTIONS_ID_TOKEN_REQUEST_URL")?;
-            let request_token = request_value("ACTIONS_ID_TOKEN_REQUEST_TOKEN")?;
-            let agent = ureq::Agent::new_with_defaults();
-            auth::request_token_from_github(&agent, &url, &request_token, endpoint, timeout)
-        }
-    }
-}
-
-pub(crate) fn api_key_authorization(settings: &PublishSettings) -> Result<HeaderValue> {
-    let key_env = settings
-        .key_env
-        .as_deref()
-        .context("publish.key_env is required for api-key authentication")?;
-    let key = std::env::var(key_env)
+pub(crate) fn api_key_authorization() -> Result<HeaderValue> {
+    let key = std::env::var("PLEASE_GATEWAY_KEY")
         .ok()
         .filter(|key| !key.trim().is_empty())
-        .context("publish API key environment variable is unset, empty or invalid; check publish.key_env")?;
-    auth::bearer(&key).context("publish API key is invalid")
+        .context("API key environment variable PLEASE_GATEWAY_KEY is unset, empty or invalid")?;
+    auth::bearer(&key).context("PLEASE_GATEWAY_KEY contains an invalid API key")
 }
 
 pub(crate) fn post(
