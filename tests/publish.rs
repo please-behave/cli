@@ -227,6 +227,61 @@ fn exchange_command(
     (output, body)
 }
 
+fn commit_with_gateway(
+    listener: &TcpListener,
+    root: &Path,
+    verify: bool,
+    requests: &[(u16, &'static str)],
+) -> (Output, Vec<Value>) {
+    let server = listener.try_clone().unwrap();
+    server.set_nonblocking(true).unwrap();
+    let requests = requests.to_vec();
+    let server = thread::spawn(move || {
+        requests
+            .into_iter()
+            .map(|(status, endpoint)| answer_delivery(&server, status, endpoint, KEY, |_| vec![]))
+            .collect()
+    });
+    let mut path = vec![
+        Path::new(env!("CARGO_BIN_EXE_please"))
+            .parent()
+            .unwrap()
+            .to_path_buf(),
+    ];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut command = support::command("git");
+    command
+        .current_dir(root)
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+            "--allow-empty",
+        ])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .env("NO_PROXY", "*")
+        .env("no_proxy", "*")
+        .env("PLEASE_GATEWAY_URL", gateway_url(listener))
+        .env(KEY_NAME, KEY);
+    if !verify {
+        command.arg("--no-verify");
+    }
+    let output = command.output().unwrap();
+    let bodies = server
+        .join()
+        .unwrap_or_else(|_| panic!("missing gateway request: {output:?}"));
+    assert_no_request(listener);
+    (output, bodies)
+}
+
 fn answer_delivery(
     server: &TcpListener,
     status: u16,
@@ -1425,6 +1480,137 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
 }
 
 #[test]
+// @verifies REQ-0304, REQ-0346, REQ-0372: actual Git hooks link attempts, isolate worktrees and clear the batch on gateway failure.
+fn links_hook_runs_to_the_next_commit_in_their_worktree() {
+    const ATTEST: (u16, &str) = (201, "/v1/attestations");
+    const LINK: (u16, &str) = (201, "/v1/commit-links");
+
+    let listener = listen();
+    let project = fixture(Some("Fixture.Example/Owner/Repo"));
+    let root = project.path();
+    let config = fs::read_to_string(root.join(".please/config.toml")).unwrap();
+    support::write(
+        root,
+        ".please/config.toml",
+        &format!("{config}\nrun_at = ['pre-commit', 'commit-msg']\n"),
+    );
+    support::check(root, "first", &["pre-commit"], "exit 0\n");
+    support::check(root, "second", &["commit-msg"], "test ! -e block-commit\n");
+    support::commit_all(root);
+    let sync = cli(root, &["sync", "--yes"], None);
+    assert!(sync.status.success(), "{sync:?}");
+
+    let checkout = tempfile::tempdir().unwrap();
+    let worktree = checkout.path().join("checkout");
+    git(
+        root,
+        &["worktree", "add", "--detach", worktree.to_str().unwrap()],
+    );
+
+    let blocked = root.join("block-commit");
+    fs::write(&blocked, "").unwrap();
+    let (output, failed) = commit_with_gateway(&listener, root, true, &[ATTEST, ATTEST]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(failed[0]["overall"], "PASS");
+    assert_eq!(failed[1]["overall"], "FAIL");
+    fs::remove_file(blocked).unwrap();
+
+    let (output, linked) = commit_with_gateway(&listener, &worktree, true, &[ATTEST, ATTEST, LINK]);
+    assert_commit_batch(&output, &worktree, &linked, &linked[..2]);
+
+    let (output, linked) =
+        commit_with_gateway(&listener, root, true, &[ATTEST, ATTEST, (503, LINK.1)]);
+    let attempts: Vec<_> = failed
+        .into_iter()
+        .chain(linked[..2].iter().cloned())
+        .collect();
+    assert_commit_batch(&output, root, &linked, &attempts);
+    let warning = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        warning
+            .matches("Warning: could not deliver commit link")
+            .count(),
+        1
+    );
+    assert!(warning.contains("HTTP 503"), "{output:?}");
+
+    let (output, _) = commit_with_gateway(&listener, root, false, &[]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(!root.join(".git/please-pending-run-ids").exists());
+    support::write(
+        root,
+        ".please/config.toml",
+        &format!("{config}\nrun_at = ['pre-push']\n"),
+    );
+    let sync = cli(root, &["sync", "--yes"], None);
+    assert!(sync.status.success(), "{sync:?}");
+    assert!(!root.join(".git/hooks/post-commit").exists());
+}
+
+fn assert_commit_batch(output: &Output, root: &Path, linked: &[Value], attempts: &[Value]) {
+    assert!(output.status.success(), "{output:?}");
+    let head = support::command("git")
+        .current_dir(root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(head.status.success(), "{head:?}");
+    let ids: Vec<_> = attempts
+        .iter()
+        .map(|attestation| {
+            assert!(attestation.get("commit").is_none());
+            let id = attestation["run_id"].as_str().unwrap();
+            let groups: Vec<_> = id.split('-').collect();
+            assert_eq!(
+                groups.iter().map(|group| group.len()).collect::<Vec<_>>(),
+                [8, 4, 4, 4, 12]
+            );
+            assert!(
+                groups
+                    .iter()
+                    .all(|group| group.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            );
+            assert!(groups[2].starts_with('4') && groups[3].starts_with(['8', '9', 'a', 'b']));
+            id
+        })
+        .collect();
+    assert_eq!(
+        ids.iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        ids.len()
+    );
+    assert_eq!(
+        linked[2],
+        json!({
+            "repository": "fixture.example/owner/repo",
+            "commit": String::from_utf8_lossy(&head.stdout).trim(),
+            "run_ids": ids,
+        })
+    );
+}
+
+#[test]
+// @verifies REQ-0372: the pending batch keeps the newest 100 run IDs in order.
+fn bounds_the_pending_commit_link_batch() {
+    let project = fixture(Some("fixture.example/owner/repo"));
+    let root = project.path();
+    let path = root.join(".git/please-pending-run-ids");
+    let ids: Vec<_> = (0..=100)
+        .map(|index| format!("00000000-0000-4000-8000-{index:012x}"))
+        .collect();
+    fs::write(&path, format!("{}\n", ids[..100].join("\n"))).unwrap();
+    let settings = config::PublishSettings {
+        repository: None,
+        run_at: vec!["commit-msg".into()],
+    };
+    reconciliation::track_run(root, Some(&settings), &ids[100]).unwrap();
+    assert_eq!(reconciliation::take_pending(root).unwrap(), ids[1..]);
+    assert!(!path.exists());
+}
+
+#[test]
 // @verifies REQ-0370, REQ-0371: opt-in, configuration errors and delivery failures are separate from run outcomes.
 fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
     let listener = listen();
@@ -1476,7 +1662,7 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
     assert_output(&output, 1, "attestation gateway rate limit exceeded");
 
     let config = config.replace("custom = []", "custom = ['release']");
-    for point in ["check", "release"] {
+    for point in ["check", "release", "post-commit"] {
         support::write(
             root,
             ".please/config.toml",

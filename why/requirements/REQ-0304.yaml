@@ -2,10 +2,11 @@ id: REQ-0304
 name: Supported Hooks
 area: setup
 description: >-
-  Please must manage Git hooks for exactly pre-commit, commit-msg and
-  pre-push.
+  Please must manage the pre-commit, commit-msg and pre-push verification
+  hooks and the post-commit reporting hook.
 rationale: >-
-  These are the Git moments before work is committed or shared, where
-  governance can still intervene.
+  Verification can intervene before work is committed or shared. Reporting
+  can associate runs with a commit once the commit exists.
 decisions:
   - DEC-0004
+  - why:DEC-0031

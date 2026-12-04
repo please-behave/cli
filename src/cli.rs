@@ -32,6 +32,8 @@ pub enum Words {
         #[arg(long, help = "Approve planned integration changes without prompting")]
         yes: bool,
     },
+    #[command(hide = true)]
+    PostCommit,
     /// Trust a Git repository for imports, or list the trusted ones.
     Trust {
         #[arg(required_unless_present = "list", help = "Git location to trust")]

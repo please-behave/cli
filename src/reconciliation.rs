@@ -1,4 +1,6 @@
 //! Desired-state inspection and approved reconciliation, independent of rule execution.
+mod run_ids;
+
 use crate::{config::Project, process};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
@@ -13,10 +15,12 @@ use std::{
 };
 
 pub use crate::config::GIT_EVENTS;
+pub use run_ids::{new_run_id, take_pending, track_run};
 const BEGIN: &str = "# BEGIN PLEASE MANAGED";
 const END: &str = "# END PLEASE MANAGED";
 const HEADER: &str = "#!/bin/sh\n# Please Behave hook wrapper\n";
 const GUARD: &str = "PLEASE_ACTIVE_HOOK";
+const POST_COMMIT: &str = "post-commit";
 
 #[derive(Debug, Clone)]
 pub struct HookInvocation {
@@ -239,6 +243,11 @@ fn read(path: &Path) -> Result<Option<FileState>> {
 }
 
 fn block(owner: &str, event: &str) -> String {
+    if event == POST_COMMIT {
+        return format!(
+            "{BEGIN}\n# Please Behave repository: {owner}\nplease post-commit || printf '%s\\n' 'Warning: Please Behave post-commit hook failed' >&2\n{END}\n"
+        );
+    }
     // Git events are fixed ASCII names, never shell source.
     format!(
         "{BEGIN}\n# Please Behave repository: {owner}\nplease run --at '{event}' --git-hook '{event}' --git-hook-path \"$0\" -- \"$@\" || exit \"$?\"\n{END}\n"
@@ -341,6 +350,13 @@ fn desired(
 
 /// Effective assignments already include Rule Set inheritance and imported Rules.
 fn hook_required(project: &Project, event: &str) -> bool {
+    if event == POST_COMMIT {
+        return project
+            .config
+            .publish
+            .as_ref()
+            .is_some_and(crate::config::PublishSettings::links_commits);
+    }
     project
         .effective
         .rules
@@ -351,7 +367,7 @@ fn hook_required(project: &Project, event: &str) -> bool {
 pub fn inspect(project: &Project) -> Result<Plan> {
     let (directory, owner) = location(project)?;
     let mut changes = Vec::new();
-    for event in GIT_EVENTS {
+    for event in GIT_EVENTS.iter().copied().chain([POST_COMMIT]) {
         let path = directory.join(event);
         let before = read(&path)?;
         let after = desired(before.as_ref(), &owner, event, hook_required(project, event))

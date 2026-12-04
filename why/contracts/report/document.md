@@ -181,6 +181,10 @@ review's FAIL or ERROR maps to WARN and CANCELLED maps to NOT_RUN. All other
 statuses pass through. The projection excludes the local repository path and
 all captured output, messages, findings and explanations.
 
+Automatic attestation delivery from a managed Git-hook invocation includes
+that run's UUID as `run_id`. Direct runs and explicit publication omit the
+field. The UUID is separate from the result IDs.
+
 When saved `rule_metadata` supplies a rule identity that fits the gateway's
 field bounds, the result also includes `rule` with `source`, `path` and the
 source-local `id`. The publisher includes `version` and `digest` together when
@@ -233,3 +237,16 @@ distinctly. Both paths preserve the report and its verdict and follow no
 redirects. Automatic delivery uses a three-second timeout per request and
 never retries. A missing origin or credential, a rejected request or a
 transport failure produces a warning and preserves the run's exit status.
+
+## Linking hook runs to a commit
+
+When `publish.run_at` includes `pre-commit` or `commit-msg`, `please sync`
+installs a managed `post-commit` section. The current worktree's Git directory
+holds the 100 most recent hook run IDs since the last commit. IDs from failed
+attempts stay pending until a commit succeeds.
+
+After a commit, the hook clears the pending batch before attempting delivery.
+If the batch contains any IDs, it sends one [commit link](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/commit-link.md)
+with the normalized repository, full commit ID and pending IDs. It uses the
+same API key and gateway origin as automatic attestation delivery. A delivery
+failure warns once and the batch is discarded. An empty batch sends nothing.

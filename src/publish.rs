@@ -21,6 +21,8 @@ struct Attestation<'a> {
     commit: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<&'a str>,
     execution_points: [&'a str; 1],
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rule_sets: Vec<PublishedRuleSet<'a>>,
@@ -98,6 +100,7 @@ fn attestation<'a>(
     report: &'a Report,
     repository: &'a str,
     agent: Option<&'a str>,
+    run_id: Option<&'a str>,
 ) -> Result<Attestation<'a>> {
     ensure!(
         report.plan.bound_rule_sets.len() <= 100,
@@ -126,6 +129,7 @@ fn attestation<'a>(
         repository,
         commit: attested_commit(report),
         agent,
+        run_id,
         execution_points,
         rule_sets,
         overall: report.overall,
@@ -153,7 +157,12 @@ pub fn gateway_url(flag: Option<String>) -> Result<String> {
         .context("provide --gateway-url <URL> or set PLEASE_GATEWAY_URL")
 }
 
-pub fn send_run(root: &Path, settings: &PublishSettings, report: &Report) -> Result<()> {
+pub fn send_run(
+    root: &Path,
+    settings: &PublishSettings,
+    report: &Report,
+    run_id: Option<&str>,
+) -> Result<()> {
     let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
     let repository = gateway::repository(root, settings)?;
     deliver(
@@ -162,8 +171,49 @@ pub fn send_run(root: &Path, settings: &PublishSettings, report: &Report) -> Res
         endpoint,
         HOOK_DELIVERY_TIMEOUT,
         agent().as_deref(),
+        run_id,
         |_| gateway::api_key_authorization(),
     )
+}
+
+pub fn send_commit_link(root: &Path, run_ids: &[String]) -> Result<()> {
+    if run_ids.is_empty() {
+        return Ok(());
+    }
+    let settings = gateway::settings(root)?;
+    if !settings.links_commits() {
+        return Ok(());
+    }
+    let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/commit-links")?;
+    let repository = gateway::repository(root, &settings)?;
+    let head = crate::process::run(
+        git_snapshot::git(root)
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .args(["rev-parse", "--verify", "HEAD^{commit}"]),
+        HOOK_DELIVERY_TIMEOUT,
+    )?;
+    ensure!(
+        head.status.success() && !head.timed_out && !head.stdout.truncated,
+        "cannot resolve the new Git commit"
+    );
+    let body = serde_json::to_vec(&serde_json::json!({
+        "repository": repository,
+        "commit": head.stdout.text.trim(),
+        "run_ids": run_ids,
+    }))?;
+    let response = gateway::post_with_timeout(
+        endpoint,
+        gateway::api_key_authorization()?,
+        &body,
+        "commit link",
+        HOOK_DELIVERY_TIMEOUT,
+    )?;
+    ensure!(
+        response.status().as_u16() == 201,
+        "commit link gateway rejected the request (HTTP {})",
+        response.status().as_u16()
+    );
+    Ok(())
 }
 
 pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
@@ -232,6 +282,7 @@ pub(crate) fn send_with_authorization(
         endpoint,
         gateway::DELIVERY_TIMEOUT,
         agent,
+        None,
         authorize,
     )
 }
@@ -248,9 +299,10 @@ fn deliver(
     endpoint: Uri,
     timeout: Duration,
     agent: Option<&str>,
+    run_id: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let body = serde_json::to_vec(&attestation(report, repository, agent)?)?;
+    let body = serde_json::to_vec(&attestation(report, repository, agent, run_id)?)?;
     let authorization = authorize(&endpoint)?;
 
     let response =

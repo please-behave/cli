@@ -12,6 +12,7 @@ scope:
     pre-push input, and makes it available to checks and reviews.
   - >-
     Guards against recursive hook invocation.
+  - Generates hook run IDs and keeps the pending batch in Git metadata.
 out_of_scope:
   - description: Running the rules that a hook triggers.
     owner: COMP-0002
@@ -26,6 +27,7 @@ must_not:
     Change hook files without confirmation.
 files:
   - src/reconciliation.rs
+  - src/reconciliation/run_ids.rs
 depends_on:
   - COMP-0003
   - COMP-0008
@@ -53,3 +55,4 @@ requirements:
   - REQ-0313
   - REQ-0314
   - REQ-0322
+  - REQ-0372

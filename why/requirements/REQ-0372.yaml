@@ -1,0 +1,20 @@
+id: REQ-0372
+name: Commit Links Follow Git Hook Runs
+area: reporting
+description: >-
+  Each Git-hook verification run must receive a UUID. When publish.run_at
+  includes pre-commit or commit-msg, synchronization must install post-commit
+  and runs must keep their IDs in the current worktree's Git metadata,
+  including unsuccessful runs. Synchronization must remove the managed
+  post-commit section when neither point is selected. After a successful
+  commit, post-commit must clear the pending IDs and, if there are any,
+  attempt one commit link containing the repository, full commit ID and up to
+  the 100 most recent IDs in their original order. Delivery uses the same
+  gateway origin, API key and timeout as automatic attestation delivery.
+  Delivery failure must produce only a warning. A blocked commit leaves the
+  IDs pending for the next commit.
+rationale: >-
+  The gateway can associate local attempts with the commit that followed
+  without adding link metadata to the commit or the working tree.
+decisions:
+  - why:DEC-0031

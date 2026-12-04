@@ -170,6 +170,9 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
         please::reconciliation::prepare(&project, invocation, at.as_deref(), false)?;
     let no_rules = project.checks.is_empty() && project.reviews.is_empty();
     let publish = project.config.publish.clone();
+    let run_id = hook_context
+        .as_ref()
+        .and_then(|_| hook_run_id(root, publish.as_ref(), progress_color));
     let report = please::verify_project_with_fail_fast(
         project,
         &Configured,
@@ -199,19 +202,49 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
         terminal::render_outcome(&report, report::milliseconds(started.elapsed()), color)
     );
     if let Some(settings) = publish.filter(|settings| settings.run_at.contains(&report.plan.at))
-        && let Err(error) = please::publish::send_run(root, &settings, &report)
+        && let Err(error) = please::publish::send_run(root, &settings, &report, run_id.as_deref())
     {
-        let warning = terminal::clean(&format!(
-            "Warning: could not deliver run attestation: {error:#}"
-        ));
-        let _ = writeln!(
-            stderr,
-            "{}",
-            terminal::paint(&warning, Tone::Warning, progress_color)
-        );
+        hook_warning("deliver run attestation", &error, progress_color);
     }
     Ok(report.overall.exit_code())
 }
+
+fn hook_run_id(
+    root: &Path,
+    settings: Option<&config::PublishSettings>,
+    color: bool,
+) -> Option<String> {
+    let run_id = match please::reconciliation::new_run_id() {
+        Ok(run_id) => run_id,
+        Err(error) => {
+            hook_warning("generate hook run ID", &error, color);
+            return None;
+        }
+    };
+    if let Err(error) = please::reconciliation::track_run(root, settings, &run_id) {
+        hook_warning("store hook run ID", &error, color);
+    }
+    Some(run_id)
+}
+
+fn hook_warning(action: &str, error: &anyhow::Error, color: bool) {
+    let warning = terminal::clean(&format!("Warning: could not {action}: {error:#}"));
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "{}",
+        terminal::paint(&warning, Tone::Warning, color)
+    );
+}
+
+fn post_commit(root: &Path, color: bool) -> i32 {
+    let result = please::reconciliation::take_pending(root)
+        .and_then(|run_ids| please::publish::send_commit_link(root, &run_ids));
+    if let Err(error) = result {
+        hook_warning("deliver commit link", &error, color);
+    }
+    0
+}
+
 fn status(
     root: &Path,
     details: bool,
@@ -286,6 +319,7 @@ fn execute(cli: Cli) -> Result<i32> {
     match cli.command {
         Words::Init => init(&root, color),
         Words::Sync { yes } => sync(&root, yes, color),
+        Words::PostCommit => Ok(post_commit(&root, terminal::error_color(cli.no_color))),
         Words::Trust {
             repository,
             remove,

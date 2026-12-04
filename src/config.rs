@@ -183,6 +183,12 @@ fn publish_settings<'de, D: serde::Deserializer<'de>>(
 }
 
 impl PublishSettings {
+    pub(crate) fn links_commits(&self) -> bool {
+        self.run_at
+            .iter()
+            .any(|point| matches!(point.as_str(), "pre-commit" | "commit-msg"))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for point in &self.run_at {
             ensure!(

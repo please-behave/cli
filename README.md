@@ -137,8 +137,8 @@ A checks-only PASS says nothing about review criteria.
 `please status --details` shows saved findings and captured output without
 running the rules again.
 
-Git hooks support `pre-commit`, `commit-msg` and `pre-push`. Assign rules to
-these points and run `please sync` to install the required hooks.
+Git verification hooks support `pre-commit`, `commit-msg` and `pre-push`.
+Assign rules to these points and run `please sync` to install the required hooks.
 Local hooks are bypassable and evaluate working files, which can differ
 from staged or pushed commits.
 

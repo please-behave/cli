@@ -10,7 +10,9 @@ description: >-
   including integrity results and results from older reports without rule
   metadata, must omit the rule object. The attestation must omit the commit
   for pre-commit and commit-msg and otherwise use the saved HEAD when
-  available. It must include the opaque value of `PLEASE_AGENT` when it
+  available. Automatic delivery from a Git-hook invocation must include its
+  UUID in `run_id`, including for unsuccessful verdicts. It must include the
+  opaque value of `PLEASE_AGENT` when it
   contains 1 to 256 Unicode characters without NUL and omit the field
   otherwise. Captured result detail stays local.
 rationale: >-
@@ -21,3 +23,4 @@ decisions:
   - why:DEC-0010
   - why:DEC-0011
   - why:DEC-0029
+  - why:DEC-0031
