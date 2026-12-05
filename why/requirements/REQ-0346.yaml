@@ -14,7 +14,9 @@ description: >-
   UUID in `run_id`, including for unsuccessful verdicts. It must include the
   opaque value of `PLEASE_AGENT` when it
   contains 1 to 256 Unicode characters without NUL and omit the field
-  otherwise. Captured result detail stays local.
+  otherwise. It must include the opaque value of `PLEASE_CONTEXT` as `context`
+  at every execution point under the same rule with a bound of 128 characters.
+  Captured result detail stays local.
 rationale: >-
   The gateway needs portable run evidence without exposing local tools' output
   or review content.
@@ -24,3 +26,4 @@ decisions:
   - why:DEC-0011
   - why:DEC-0029
   - why:DEC-0031
+  - why:DEC-0034

@@ -151,7 +151,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             register::send_with_authorization(&root, url, |_| {}, authorize)
         });
         let attestation = exchange("/v1/attestations", 201, |url| {
-            publish::send_with_authorization(&root, url, None, authorize)
+            publish::send_with_authorization(&root, url, None, None, authorize)
         });
         let registered = &registration["rules"][0];
         let published = &attestation["results"][0]["rule"];
@@ -172,10 +172,11 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             report.results[0].rule_metadata = Some(old_metadata.clone());
             report.plan.scheduled[0].rule_metadata = Some(old_metadata);
             crate::report::write(&root, &report, 2).unwrap();
-            let error = publish::send_with_authorization(&root, "http://127.0.0.1", None, |_| {
-                panic!("authorization must follow report validation")
-            })
-            .unwrap_err();
+            let error =
+                publish::send_with_authorization(&root, "http://127.0.0.1", None, None, |_| {
+                    panic!("authorization must follow report validation")
+                })
+                .unwrap_err();
             assert!(error.to_string().contains("run please run again"));
         }
     }

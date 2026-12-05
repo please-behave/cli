@@ -62,6 +62,7 @@ fn cli_command(root: &Path, args: &[&str]) -> std::process::Command {
         .env("no_proxy", "*")
         .env_remove(KEY_NAME)
         .env_remove("PLEASE_AGENT")
+        .env_remove("PLEASE_CONTEXT")
         .env_remove("PLEASE_GATEWAY_URL")
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL")
         .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
@@ -144,7 +145,7 @@ fn mock_delivery(root: &Path, command: &[&str], url: &str) -> Output {
     let mut stdout = String::new();
     let result = match command {
         Words::Publish { .. } => {
-            crate::publish::send_with_authorization(&root, url, None, authorize)
+            crate::publish::send_with_authorization(&root, url, None, None, authorize)
                 .map(|()| "Attestation accepted.")
         }
         Words::Register { .. } => crate::register::send_with_authorization(
@@ -1428,7 +1429,8 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         command
             .env("PLEASE_GATEWAY_URL", &url)
             .env("ACTIONS_ID_TOKEN_REQUEST_URL", "https://127.0.0.1:1/token")
-            .env("PLEASE_AGENT", "fixture-agent");
+            .env("PLEASE_AGENT", "fixture-agent")
+            .env("PLEASE_CONTEXT", "linux-x86_64");
         let (output, document) =
             exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
         assert_output(&output, expected_code, verdict);
@@ -1441,6 +1443,7 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         .unwrap();
         assert!(!saved_report.contains(KEY));
         assert_eq!(document["agent"], "fixture-agent");
+        assert_eq!(document["context"], "linux-x86_64");
         assert_eq!(document["overall"], verdict);
         assert_eq!(
             document["results"],
@@ -1461,6 +1464,7 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         assert_output(&output, 0, "Attestation accepted");
         let mut expected = document;
         expected.as_object_mut().unwrap().remove("agent");
+        expected.as_object_mut().unwrap().remove("context");
         assert_eq!(repeated, expected);
     }
 
@@ -1473,6 +1477,17 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
             exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
         assert_output(&output, 0, "PASS");
         assert!(document.get("agent").is_none());
+    }
+
+    for invalid_context in [String::new(), "é".repeat(129)] {
+        let mut command = cli_command(root, &["run", "--at", "pre-push"]);
+        command
+            .env("PLEASE_GATEWAY_URL", &url)
+            .env("PLEASE_CONTEXT", invalid_context);
+        let (output, document) =
+            exchange_command(&listener, command, 201, "/v1/attestations", |_| vec![]);
+        assert_output(&output, 0, "PASS");
+        assert!(document.get("context").is_none());
     }
 
     let output = cli(root, &["run", "--at", "pre-commit"], None);

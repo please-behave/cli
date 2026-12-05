@@ -13,6 +13,12 @@ use ureq::http::{HeaderValue, Uri};
 
 const HOOK_DELIVERY_TIMEOUT: Duration = Duration::from_secs(3);
 
+#[derive(Clone, Copy, Default)]
+struct Declared<'a> {
+    agent: Option<&'a str>,
+    context: Option<&'a str>,
+}
+
 #[derive(Serialize)]
 struct Attestation<'a> {
     schema_version: u32,
@@ -21,6 +27,8 @@ struct Attestation<'a> {
     commit: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     run_id: Option<&'a str>,
     execution_points: [&'a str; 1],
@@ -99,7 +107,7 @@ impl<'a> From<&'a Item> for RuleResult<'a> {
 fn attestation<'a>(
     report: &'a Report,
     repository: &'a str,
-    agent: Option<&'a str>,
+    declared: Declared<'a>,
     run_id: Option<&'a str>,
 ) -> Result<Attestation<'a>> {
     ensure!(
@@ -128,7 +136,8 @@ fn attestation<'a>(
         schema_version: report.schema_version,
         repository,
         commit: attested_commit(report),
-        agent,
+        agent: declared.agent,
+        context: declared.context,
         run_id,
         execution_points,
         rule_sets,
@@ -165,12 +174,16 @@ pub fn send_run(
 ) -> Result<()> {
     let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
     let repository = gateway::repository(root, settings)?;
+    let (agent, context) = (agent(), context());
     deliver(
         report,
         &repository,
         endpoint,
         HOOK_DELIVERY_TIMEOUT,
-        agent().as_deref(),
+        Declared {
+            agent: agent.as_deref(),
+            context: context.as_deref(),
+        },
         run_id,
         |_| gateway::api_key_authorization(),
     )
@@ -221,6 +234,7 @@ pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
         root,
         gateway_url,
         agent().as_deref(),
+        context().as_deref(),
         gateway::oidc_authorization,
     )
 }
@@ -229,6 +243,7 @@ pub(crate) fn send_with_authorization(
     root: &Path,
     gateway_url: &str,
     agent: Option<&str>,
+    context: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/attestations")?;
@@ -281,16 +296,24 @@ pub(crate) fn send_with_authorization(
         &repository,
         endpoint,
         gateway::DELIVERY_TIMEOUT,
-        agent,
+        Declared { agent, context },
         None,
         authorize,
     )
 }
 
 fn agent() -> Option<String> {
-    std::env::var("PLEASE_AGENT")
+    opaque_value("PLEASE_AGENT", 256)
+}
+
+fn context() -> Option<String> {
+    opaque_value("PLEASE_CONTEXT", 128)
+}
+
+fn opaque_value(name: &str, bound: usize) -> Option<String> {
+    std::env::var(name)
         .ok()
-        .filter(|value| (1..=256).contains(&value.chars().count()) && !value.contains('\0'))
+        .filter(|value| (1..=bound).contains(&value.chars().count()) && !value.contains('\0'))
 }
 
 fn deliver(
@@ -298,11 +321,11 @@ fn deliver(
     repository: &str,
     endpoint: Uri,
     timeout: Duration,
-    agent: Option<&str>,
+    declared: Declared,
     run_id: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let body = serde_json::to_vec(&attestation(report, repository, agent, run_id)?)?;
+    let body = serde_json::to_vec(&attestation(report, repository, declared, run_id)?)?;
     let authorization = authorize(&endpoint)?;
 
     let response =

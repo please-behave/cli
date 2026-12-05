@@ -175,7 +175,9 @@ the plan's execution point as the sole `execution_points` entry, and
 `overall`. The projection omits `commit` at `pre-commit` and `commit-msg`
 because the commit is still being created. At other points it uses
 `snapshot.head` when available. It includes `agent` when `PLEASE_AGENT`
-contains 1 to 256 Unicode characters without NUL. Each result, including an
+contains 1 to 256 Unicode characters without NUL, and `context` when
+`PLEASE_CONTEXT` contains 1 to 128 Unicode characters without NUL, at every
+execution point. Invalid values are omitted. Each result, including an
 integrity result, contributes its `id`, `kind` and `status`. A non-blocking
 review's FAIL or ERROR maps to WARN and CANCELLED maps to NOT_RUN. All other
 statuses pass through. The projection excludes the local repository path and
