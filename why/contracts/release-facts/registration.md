@@ -59,7 +59,11 @@ Before sending any batch, the command prepares each set using its committed
 definition and sibling [`ruleset.yaml`](../rule-knowledge/README.md). It
 requires a set version and resolves each member to the rule registration it
 already prepared. Each member carries the exact submitted rule's source,
-path, ID, version and digest, plus its declared enabled state. The set carries
+path, ID, version and digest, plus its declared enabled state, its effective
+execution points in the set and, for a review that declares file-change
+triggers, `file_change_triggers: true`. The effective points are those of the
+member's reference in the set, else those of the set, joined over repeated
+references. Other members omit the flag. The set carries
 its own source, path, ID, version, optional name, description and parsed
 knowledge.
 

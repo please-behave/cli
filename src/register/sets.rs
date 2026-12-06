@@ -11,6 +11,7 @@ use ureq::http::{HeaderValue, Uri};
 
 const LOCAL_SETS: &str = ".please/rule-sets";
 const MAX_BATCH_SETS: usize = 100;
+const MAX_MEMBER_POINTS: usize = 64;
 const MAX_RECEIPT_BYTES: u64 = 2 * 1024 * 1024;
 const INVALID_RECEIPT: &str = "registration gateway returned an invalid receipt";
 
@@ -30,7 +31,20 @@ pub(super) struct Set<'a> {
     name: Option<String>,
     description: String,
     knowledge: Map<String, Value>,
-    members: Vec<&'a Member>,
+    members: Vec<SetMember<'a>>,
+}
+
+#[derive(Serialize)]
+struct SetMember<'a> {
+    #[serde(flatten)]
+    rule: &'a Member,
+    execution_points: BTreeSet<String>,
+}
+
+impl SetMember<'_> {
+    fn label(&self) -> String {
+        self.rule.label()
+    }
 }
 
 #[derive(Serialize)]
@@ -41,6 +55,8 @@ pub(super) struct Member {
     pub version: String,
     pub digest: String,
     pub enabled: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub file_change_triggers: bool,
 }
 
 impl Member {
@@ -126,8 +142,8 @@ fn prepare_set<'a>(
         .with_context(|| format!("Rule Set {} requires a committed ruleset.yaml", set.id))?;
     let knowledge = rule_digest::knowledge::parse(&knowledge)
         .with_context(|| format!("invalid {}", knowledge_path.display()))?;
-    let mut seen = BTreeSet::new();
-    let mut members = Vec::new();
+    let mut positions = BTreeMap::new();
+    let mut members: Vec<SetMember> = Vec::new();
     for reference in &set.rules {
         let member = resolve_member(rules, reference.id(), is_local(path)).with_context(|| {
             format!(
@@ -136,10 +152,27 @@ fn prepare_set<'a>(
                 reference.id()
             )
         })?;
+        let points = reference.run_at().unwrap_or(&set.run_at);
         // Repeated references may add execution points to one member.
-        if seen.insert(&member.path) {
-            members.push(member);
-        }
+        let position = *positions.entry(&member.path).or_insert_with(|| {
+            members.push(SetMember {
+                rule: member,
+                execution_points: BTreeSet::new(),
+            });
+            members.len() - 1
+        });
+        members[position]
+            .execution_points
+            .extend(points.iter().cloned());
+    }
+    for member in &members {
+        validate_points(&member.execution_points).with_context(|| {
+            format!(
+                "cannot register Rule Set {} member {}",
+                set.id,
+                member.label()
+            )
+        })?;
     }
     Ok(Set {
         source,
@@ -151,6 +184,14 @@ fn prepare_set<'a>(
         knowledge,
         members,
     })
+}
+
+fn validate_points(points: &BTreeSet<String>) -> Result<()> {
+    ensure!(
+        (1..=MAX_MEMBER_POINTS).contains(&points.len()),
+        "execution points must number between 1 and {MAX_MEMBER_POINTS}"
+    );
+    points.iter().try_for_each(|point| rules::name(point))
 }
 
 fn resolve_member<'a>(

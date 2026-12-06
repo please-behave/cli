@@ -33,6 +33,8 @@ const KNOWLEDGE: &str = "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixt
 const SET_KNOWLEDGE: &str = "purpose: Fixture\naudience: Maintainers\ncommonality: Repository checks\nrules:\n  - rule: check-fixture\n    role: Checks inputs\nadmission: [Checks repository inputs]\nexecution_points: Check\n";
 const LOCAL_SET_PATH: &str = ".please/rule-sets/local.toml";
 const LOCAL_SET: &str = "id = 'local'\nname = 'Local checks'\ndescription = 'The local set'\nrun_at = ['check']\nrules = ['check-fixture']\n";
+const TRIGGER_DIRECTORY: &str = "sets/core/reviews/triggered-fixture";
+const TRIGGER_RULE: &str = "id = 'triggered-fixture'\nversion = '1.1'\ndescription = 'Triggered'\n[review]\nprompt = 'prompt.md'\ntrigger = { changed_files = ['src/**'] }\n";
 const PROMPT: &str = "Inspect the project.\n";
 
 fn git(root: &Path, args: &[&str]) {
@@ -824,11 +826,7 @@ fn registration_exchange(
     )
 }
 
-#[test]
-// @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes.
-fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
-    let root = registration_fixture();
-    let project = root.path();
+fn write_registration_inputs(project: &Path) {
     let config = project.join(".please/config.toml");
     let mut contents = fs::read_to_string(&config).unwrap();
     contents.push_str("\n[[targets]]\nname = 'Prod.eu_1-west'\ndescription = 'Région ouest'\n");
@@ -843,7 +841,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         project,
         "ruleset.toml",
         &format!(
-            "id = 'shared'\nversion = '1.4'\ndescription = 'Shared rules'\nrun_at = ['check']\nrules = ['{REVIEW_DIRECTORY}', {{ id = './{CHECK_DIRECTORY}', run_at = ['pre-push'] }}, '{CHECK_DIRECTORY}']\n"
+            "id = 'shared'\nversion = '1.4'\ndescription = 'Shared rules'\nrun_at = ['check']\nrules = ['{REVIEW_DIRECTORY}', {{ id = './{CHECK_DIRECTORY}', run_at = ['pre-push'] }}, '{CHECK_DIRECTORY}', '{TRIGGER_DIRECTORY}']\n"
         ),
     );
     support::write(
@@ -851,10 +849,30 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         "ruleset.yaml",
         &format!("{SET_KNOWLEDGE}  # comments stay local\n"),
     );
+    support::write(
+        project,
+        &format!("{TRIGGER_DIRECTORY}/rule.toml"),
+        TRIGGER_RULE,
+    );
+    support::write(
+        project,
+        &format!("{TRIGGER_DIRECTORY}/rule.yaml"),
+        KNOWLEDGE,
+    );
+    support::write(project, &format!("{TRIGGER_DIRECTORY}/prompt.md"), PROMPT);
+}
+
+#[test]
+// @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes.
+fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
+    let root = registration_fixture();
+    let project = root.path();
+    write_registration_inputs(project);
     support::commit_all(project);
 
     let check = registration_digest(project, CHECK_DIRECTORY);
     let review = registration_digest(project, REVIEW_DIRECTORY);
+    let triggered = registration_digest(project, TRIGGER_DIRECTORY);
     let set_digest = format!("v1:sha256:{}", "a".repeat(64));
     for (outcomes, valid_set_receipt, code, messages) in [
         (
@@ -894,7 +912,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
             json!([
                 {"outcome": "created", "digest": set_digest},
                 {"outcome": "invalid_members", "failures": [
-                    {"member_index": 2, "reason": "digest_mismatch"},
+                    {"member_index": 3, "reason": "digest_mismatch"},
                 ]},
             ]),
             false,
@@ -908,6 +926,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         let rule_outcomes = json!({"outcomes": [
             {"outcome": "created", "digest": check},
             {"outcome": "created", "digest": review},
+            {"outcome": "created", "digest": triggered},
         ]});
         let worker = thread::spawn(move || {
             let rules = answer_delivery(&server, 200, "/v1/rule-registrations", TOKEN, |_| {
@@ -944,10 +963,22 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         let check_member = json!({
             "source": REGISTRATION_REPOSITORY, "path": CHECK_DIRECTORY, "id": "check-fixture",
             "version": "1.0", "digest": check, "enabled": false,
+            "execution_points": ["check"],
+        });
+        let shared_check_member = json!({
+            "source": REGISTRATION_REPOSITORY, "path": CHECK_DIRECTORY, "id": "check-fixture",
+            "version": "1.0", "digest": check, "enabled": false,
+            "execution_points": ["check", "pre-push"],
         });
         let review_member = json!({
             "source": REGISTRATION_REPOSITORY, "path": REVIEW_DIRECTORY, "id": "review-fixture",
             "version": "2.3", "digest": review, "enabled": true,
+            "execution_points": ["check"],
+        });
+        let triggered_member = json!({
+            "source": REGISTRATION_REPOSITORY, "path": TRIGGER_DIRECTORY, "id": "triggered-fixture",
+            "version": "1.1", "digest": triggered, "enabled": true,
+            "file_change_triggers": true, "execution_points": ["check"],
         });
         assert_eq!(
             sets,
@@ -957,7 +988,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
                  "knowledge": knowledge, "members": [check_member]},
                 {"source": REGISTRATION_REPOSITORY, "path": ".", "id": "shared",
                  "version": "1.4", "description": "Shared rules", "knowledge": knowledge,
-                 "members": [review_member, check_member]},
+                 "members": [review_member, shared_check_member, triggered_member]},
             ]})
         );
     }
