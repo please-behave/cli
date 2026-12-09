@@ -1,0 +1,10 @@
+id: REQ-0373
+name: Redrawn Progress Does Not Flicker
+area: reporting
+description: >-
+  A redrawn progress frame must never show a cleared row before its new
+  content. Each row is overwritten in place and the whole frame is published
+  as one synchronized update.
+rationale: >-
+  Clearing a row before writing it lets a terminal paint the blank state
+  between two output chunks, which shows as flicker while rules run.

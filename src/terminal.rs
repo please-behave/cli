@@ -517,20 +517,21 @@ impl ProgressRenderer {
     }
 
     fn draw_frame(&mut self, lines: &[String]) -> String {
-        let mut text = if self.visible > 0 {
-            format!("\x1b[{}A", self.visible)
-        } else {
-            String::new()
-        };
-        // Clear stale rows when the visible window shrinks.
+        let mut text = String::from("\x1b[?2026h");
+        if self.visible > 0 {
+            _ = write!(text, "\x1b[{}A", self.visible);
+        }
+        // Overwrite in place and erase only the remainder, so no row is ever
+        // blank between two writes. Clear stale rows when the window shrinks.
         let count = lines.len().max(self.visible);
         for index in 0..count {
-            text.push_str("\r\x1b[2K");
+            text.push('\r');
             if let Some(line) = lines.get(index) {
                 text.push_str(line);
             }
-            text.push('\n');
+            text.push_str("\x1b[K\n");
         }
+        text.push_str("\x1b[?2026l");
         self.visible = count;
         text
     }

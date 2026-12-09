@@ -225,6 +225,7 @@ fn concise_cli_keeps_diagnostics_and_avoids_duplicate_results() {
 // @verifies REQ-0264: redrawn results retain the status and elapsed time in a bounded row.
 // @verifies REQ-0267: rendered progress rows stay narrower than the terminal.
 // @verifies REQ-0268: internal phases and successful exit reasons stay hidden.
+// @verifies REQ-0373: frames are written in place inside one synchronized update, never clearing a row first.
 fn terminal_rows_are_bounded_and_success_replaces_running_state() {
     let mut renderer = terminal::ProgressRenderer::new(true, false, 60, 24);
     let description = "Very long description ".repeat(20);
@@ -252,11 +253,20 @@ fn terminal_rows_are_bounded_and_success_replaces_running_state() {
         description: &description,
     });
     assert!(first.contains("RUNNING"));
-    assert!(finished.starts_with("\u{1b}[2A\r\u{1b}[2K"));
+    assert!(finished.starts_with("\u{1b}[?2026h\u{1b}[2A\r"));
+    assert!(finished.ends_with("\u{1b}[?2026l"));
+    assert!(!finished.contains("\u{1b}[2K"));
     assert!(finished.contains("PASS") && finished.contains("1.2 s"));
     assert!(!finished.contains("RUNNING") && !finished.contains("Command exited"));
     for text in [&first, &finished] {
-        let row = text.split("\u{1b}[2K").last().unwrap().trim_end();
+        let row = text
+            .trim_end_matches("\u{1b}[?2026l")
+            .trim_end()
+            .rsplit('\r')
+            .next()
+            .unwrap()
+            .trim_end_matches("\u{1b}[K");
+        let row = row.trim_end();
         assert!(
             row.chars()
                 .map(|c| if c.is_ascii() { 1 } else { 2 })
@@ -367,8 +377,9 @@ fn real_terminal_finishes_with_one_visible_row_per_check() {
     assert!(raw.contains("\u{1b}[2A"), "{raw:?}");
     // Interpret the small cursor-control vocabulary used by progress, independently
     // of the renderer: the final screen contains two completed rows, no starts.
-    let mut rows = vec![String::new()];
+    let mut rows = vec![Vec::<char>::new()];
     let mut row = 0usize;
+    let mut column = 0usize;
     let chars: Vec<_> = raw.chars().collect();
     let mut cursor = 0;
     while cursor < chars.len() {
@@ -377,28 +388,41 @@ fn real_terminal_finishes_with_one_visible_row_per_check() {
                 assert_eq!(chars[cursor + 1], '[');
                 cursor += 2;
                 let mut digits = String::new();
-                while chars[cursor].is_ascii_digit() {
+                while chars[cursor].is_ascii_digit() || chars[cursor] == '?' {
                     digits.push(chars[cursor]);
                     cursor += 1;
                 }
                 match chars[cursor] {
                     'A' => row = row.saturating_sub(digits.parse().unwrap()),
-                    'K' => rows[row].clear(),
+                    'K' => rows[row].truncate(column),
+                    'h' | 'l' => assert_eq!(digits, "?2026"),
                     other => panic!("unexpected cursor control: {other}"),
                 }
             }
             '\n' => {
                 row += 1;
+                column = 0;
                 if row == rows.len() {
-                    rows.push(String::new());
+                    rows.push(Vec::new());
                 }
             }
-            '\r' => {}
-            c => rows[row].push(c),
+            '\r' => column = 0,
+            c => {
+                if column < rows[row].len() {
+                    rows[row][column] = c;
+                } else {
+                    rows[row].push(c);
+                }
+                column += 1;
+            }
         }
         cursor += 1;
     }
-    let final_rows: Vec<_> = rows.iter().filter(|line| !line.is_empty()).collect();
+    let final_rows: Vec<String> = rows
+        .iter()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.iter().collect())
+        .collect();
     assert_eq!(final_rows.len(), 3, "{raw:?}");
     assert!(
         final_rows
@@ -468,7 +492,7 @@ fn elapsed_ticks_waiting_states_and_short_boards_are_bounded() {
         frame.contains("2.0 s") && frame.contains("WAITING"),
         "{frame}"
     );
-    assert!(frame.lines().count() <= 4);
+    assert!(frame.trim_end_matches("\u{1b}[?2026l").lines().count() <= 4);
     assert_eq!(
         renderer.render_at(
             &Progress::Tick,
