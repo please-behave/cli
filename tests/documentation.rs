@@ -241,6 +241,15 @@ fn project_schema_and_loader_agree_on_types_bounds_and_unknown_fields() {
         ),
         ("project = 'Example'\n[context]\nretain_runs = 10001", false),
         (
+            "project = 'Example'\n[review]\nmax_scope_files = 2000",
+            true,
+        ),
+        ("project = 'Example'\n[review]\nmax_scope_files = 0", false),
+        (
+            "project = 'Example'\n[review]\nmax_scope_files = 2001",
+            false,
+        ),
+        (
             "project = 'Example'\n[context]\nmax_section_bytes = 1023",
             false,
         ),

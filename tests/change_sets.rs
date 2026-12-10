@@ -227,3 +227,61 @@ fn check_without_a_base_blocks_every_review() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stdout).contains("PLEASE_CHANGE_BASE"));
 }
+
+fn prepare_with_scope_limit(setting: Option<usize>, files: usize) -> anyhow::Result<()> {
+    let root = fixture();
+    review(
+        root.path(),
+        "names",
+        "pre-commit",
+        "include_content = false\n",
+    );
+    if let Some(limit) = setting {
+        let config = root.path().join(".please/config.toml");
+        let text = fs::read_to_string(&config).unwrap();
+        assert!(text.contains("[review]\nmax_scope_files = 200"));
+        fs::write(
+            config,
+            text.replace(
+                "max_scope_files = 200",
+                &format!("max_scope_files = {limit}"),
+            ),
+        )
+        .unwrap();
+    }
+    support::commit_all(root.path());
+    for i in 0..files {
+        write(root.path(), &format!("f{i}"), "x\n");
+    }
+    support::stage_all(root.path());
+    let project = config::load(root.path())?;
+    let snapshot = git_snapshot::capture(root.path()).unwrap();
+    let changes = change_set::collect(root.path(), "pre-commit", None).unwrap();
+    let active: Vec<_> = project.reviews.iter().collect();
+    PreparedReviewInput::prepare(&project, &active, &snapshot, &changes).map(|_| ())
+}
+
+#[test]
+fn scope_file_limit_defaults_to_200_and_is_configurable() {
+    // @verifies REQ-0097: the file bound ends a review with ERROR naming review.max_scope_files and its effective limit.
+    prepare_with_scope_limit(None, 200).unwrap();
+    let error = prepare_with_scope_limit(None, 201).unwrap_err().to_string();
+    assert!(error.contains("review.max_scope_files") && error.contains("limit of 200"));
+    prepare_with_scope_limit(Some(1000), 1000).unwrap();
+    let error = prepare_with_scope_limit(Some(1000), 1001)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("limit of 1000"), "{error}");
+}
+
+#[test]
+fn scope_file_limit_outside_its_range_is_a_configuration_error() {
+    // @verifies REQ-0097: out-of-range scope file limits are configuration errors, also for disabled reviews.
+    prepare_with_scope_limit(Some(2000), 1).unwrap();
+    for value in [0, 2001] {
+        let error = prepare_with_scope_limit(Some(value), 1)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("review.max_scope_files"), "{error}");
+    }
+}

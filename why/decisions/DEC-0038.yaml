@@ -1,0 +1,17 @@
+id: DEC-0038
+name: Scope File Limit Is Configurable Up To A Fixed Ceiling
+context: >-
+  A review has at most 200 files in scope, also when it reads no file content.
+  Repositories that commit many small files in one change cannot raise the
+  bound, while the paths themselves are the cheap part of the review input.
+  Content and change set stay bounded separately (REQ-0097).
+decision: >-
+  The project setting review.max_scope_files raises or lowers the bound for
+  every review of the project, including imported ones. It defaults to 200 and
+  accepts 1 to 2000. Values outside this range are configuration errors, also
+  for disabled reviews. The content and change-set bounds are not configurable.
+rationale: >-
+  Only the project knows its commit shape, so the setting applies project-wide
+  and needs no per-rule override. The fixed ceiling of 2000 keeps the path list
+  of the initial input small enough to stay a bounded, predictable prompt part
+  while covering commits ten times the default.

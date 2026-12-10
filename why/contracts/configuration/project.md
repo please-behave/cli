@@ -85,6 +85,16 @@ run, counting the report just saved. It is independent of `context.retain_runs`.
 Its default and permitted values are defined in [project.schema.json](project.schema.json).
 The [Report API](../report/document.md) defines numbering and removal.
 
+## Review settings
+
+`review.max_scope_files` is the largest number of files one review may have in
+scope, including reviews of imported Rule Sets and reviews that read no file
+content. A review above it ends with `ERROR` naming the setting and the
+effective limit. The count is independent of the content and change-set bounds,
+which are not configurable. Its default and permitted values are defined in
+[project.schema.json](project.schema.json); [DEC-0038](../../decisions/DEC-0038.yaml)
+states the ceiling. The setting is additive and adds no version declaration in TOML.
+
 ## Publish settings
 
 The optional `[publish]` table supplies settings for

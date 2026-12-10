@@ -1,8 +1,8 @@
 //! One-time project initialization: scaffolds `.please/` and never touches an existing one.
 use crate::{
     config::{
-        self, Config, ContextSettings, Execution, ExecutionPoints, ReportSettings, RuleDefinition,
-        source_path,
+        self, Config, ContextSettings, Execution, ExecutionPoints, ReportSettings, ReviewSettings,
+        RuleDefinition, source_path,
     },
     limits::MAX_DISPLAY_FILES,
 };
@@ -48,6 +48,7 @@ pub fn init(root: &Path) -> Result<usize> {
         execution: Execution::default(),
         context: ContextSettings::default(),
         report: ReportSettings::default(),
+        review: ReviewSettings::default(),
         execution_points: ExecutionPoints::default(),
         publish: None,
         targets: vec![],

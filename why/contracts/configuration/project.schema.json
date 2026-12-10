@@ -80,6 +80,20 @@
       },
       "default": {}
     },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "max_scope_files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "default": 200
+        }
+      },
+      "default": {}
+    },
     "publish": {
       "type": "object",
       "additionalProperties": false,

@@ -37,6 +37,8 @@ pub struct Config {
     pub context: ContextSettings,
     #[serde(default)]
     pub report: ReportSettings,
+    #[serde(default)]
+    pub review: ReviewSettings,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -137,6 +139,18 @@ impl Default for ReportSettings {
     fn default() -> Self {
         Self {
             retain_runs: crate::limits::DEFAULT_REPORT_RETAIN_RUNS,
+        }
+    }
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReviewSettings {
+    pub max_scope_files: usize,
+}
+impl Default for ReviewSettings {
+    fn default() -> Self {
+        Self {
+            max_scope_files: crate::limits::DEFAULT_MAX_SCOPE_FILES,
         }
     }
 }
@@ -608,6 +622,11 @@ fn validate_settings(config: &Config) -> Result<()> {
         (1..=crate::limits::MAX_REPORT_RETAIN_RUNS).contains(&config.report.retain_runs),
         ".please/config.toml: report.retain_runs must be 1..={}",
         crate::limits::MAX_REPORT_RETAIN_RUNS
+    );
+    ensure!(
+        (1..=crate::limits::MAX_SCOPE_FILES).contains(&config.review.max_scope_files),
+        ".please/config.toml: review.max_scope_files must be 1..={}",
+        crate::limits::MAX_SCOPE_FILES
     );
     ensure!(
         (crate::limits::MIN_CONTEXT_SECTION_BYTES..=crate::limits::MAX_CONTEXT_SECTION_BYTES)

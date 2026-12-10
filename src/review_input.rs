@@ -3,7 +3,7 @@ use crate::{
     change_set::{self, Change, ChangeSet, State},
     config::{Project, Review},
     git_snapshot::Snapshot,
-    limits::{MAX_SCOPE_CONTENT_BYTES, MAX_SCOPE_FILES},
+    limits::MAX_SCOPE_CONTENT_BYTES,
     review_context::{self, Excerpt},
     review_trigger,
 };
@@ -178,9 +178,10 @@ fn scope(
     changes: &ChangeSet,
 ) -> Result<ReviewScope> {
     let selected = scope_changes(review, changes);
+    let limit = project.config.review.max_scope_files;
     ensure!(
-        selected.len() <= MAX_SCOPE_FILES,
-        "review {} has {} files in scope, above the limit of {MAX_SCOPE_FILES}; narrow its triggers",
+        selected.len() <= limit,
+        "review {} has {} files in scope, above the limit of {limit} (review.max_scope_files); narrow its triggers or raise the setting",
         review.id,
         selected.len()
     );
