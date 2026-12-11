@@ -416,22 +416,49 @@ fn an_invalid_check_trigger_is_a_configuration_error() {
 }
 
 #[test]
-fn a_prerequisite_omitted_by_its_trigger_does_not_hold_back_its_dependents() {
-    // @verifies REQ-0374: a check depending on an omitted check still runs, and the report stays consistent.
+fn a_selected_check_selects_its_prerequisites_whatever_their_triggers() {
+    // @verifies REQ-0374: a prerequisite runs whenever a check depending on it runs, also through a chain of triggered checks.
     let root = fixture();
-    triggered_check(root.path(), "src", "pre-commit", Some("src/**"), "");
+    triggered_check(root.path(), "build", "pre-commit", Some("src/**"), "");
     triggered_check(
         root.path(),
-        "after",
+        "smoke",
         "pre-commit",
-        None,
-        "depends_on = ['src']\n",
+        Some("tests/**"),
+        "depends_on = ['build']\n",
     );
     write(root.path(), "docs/a.md", "# A\n");
     support::stage_all(root.path());
     assert_eq!(
         selection(root.path(), "pre-commit"),
-        (vec!["after".into()], omitted("src"))
+        (vec![], [omitted("build"), omitted("smoke")].concat())
+    );
+    write(root.path(), "tests/a.sh", "true\n");
+    support::stage_all(root.path());
+    assert_eq!(
+        selection(root.path(), "pre-commit"),
+        (vec!["build".into(), "smoke".into()], vec![])
+    );
+}
+
+#[test]
+fn an_untriggered_dependent_runs_with_its_prerequisite() {
+    // @verifies REQ-0374: a dependent without triggers pulls in its triggered prerequisite, and the report stays consistent with an omitted check.
+    let root = fixture();
+    triggered_check(root.path(), "build", "pre-commit", Some("src/**"), "");
+    triggered_check(root.path(), "lone", "pre-commit", Some("src/**"), "");
+    triggered_check(
+        root.path(),
+        "after",
+        "pre-commit",
+        None,
+        "depends_on = ['build']\n",
+    );
+    write(root.path(), "docs/a.md", "# A\n");
+    support::stage_all(root.path());
+    assert_eq!(
+        selection(root.path(), "pre-commit"),
+        (vec!["after".into(), "build".into()], omitted("lone"))
     );
     let please = || {
         let mut command = support::command(env!("CARGO_BIN_EXE_please"));
@@ -451,7 +478,7 @@ fn a_prerequisite_omitted_by_its_trigger_does_not_hold_back_its_dependents() {
         String::from_utf8_lossy(&out.stderr)
     );
     let report = please::report::read(root.path()).unwrap();
-    assert_eq!(report.results.len(), 1);
-    assert_eq!(report.results[0].id, "after");
+    let ran: Vec<_> = report.results.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ran, ["after", "build"]);
     support::assert_report_contract(&serde_json::to_value(&report).unwrap());
 }

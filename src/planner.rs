@@ -284,12 +284,55 @@ fn selects_checks_by_change(point: &str) -> bool {
     matches!(point, "pre-commit" | "commit-msg" | "pre-push")
 }
 
+/// Checks whose triggers match no changed file and that no selected check depends on,
+/// directly or transitively: a selected check needs its prerequisites' effects (DEC-0039).
+fn untriggered_checks<'a>(
+    project: &'a Project,
+    point: &str,
+    check_changes: Option<&change_set::ChangeSet>,
+) -> BTreeSet<&'a str> {
+    let Some(changed) = check_changes else {
+        return BTreeSet::new();
+    };
+    let selected: Vec<&Check> = project
+        .checks
+        .iter()
+        .filter(|c| c.enabled && selects(project, point, &c.id))
+        .collect();
+    let mut untriggered: BTreeSet<&str> = selected
+        .iter()
+        .filter(|c| {
+            c.trigger.as_ref().is_some_and(|trigger| {
+                !changed
+                    .files
+                    .iter()
+                    .any(|change| crate::trigger::matches_path(trigger, &change.path))
+            })
+        })
+        .map(|c| c.id.as_str())
+        .collect();
+    let mut pending: Vec<&Check> = selected
+        .iter()
+        .copied()
+        .filter(|c| !untriggered.contains(c.id.as_str()))
+        .collect();
+    while let Some(check) = pending.pop() {
+        for dependency in &check.depends_on {
+            if untriggered.remove(dependency.as_str()) {
+                pending.extend(selected.iter().copied().filter(|c| c.id == *dependency));
+            }
+        }
+    }
+    untriggered
+}
+
 fn select_rules(
     project: &Project,
     point: &str,
     review_changes: Option<&ChangeResult>,
     check_changes: Option<&change_set::ChangeSet>,
 ) -> RuleSelection {
+    let untriggered = untriggered_checks(project, point, check_changes);
     let mut selection = RuleSelection::default();
     for candidate in candidates(project) {
         let id = candidate.id;
@@ -302,23 +345,12 @@ fn select_rules(
             selection.disabled_rules.push(rule);
             continue;
         }
-        let check_trigger = project
-            .checks
-            .iter()
-            .find(|r| r.id == *id)
-            .and_then(|r| r.trigger.as_ref());
-        if let (Some(trigger), Some(changed)) = (check_trigger, check_changes) {
-            if !changed
-                .files
-                .iter()
-                .any(|change| crate::trigger::matches_path(trigger, &change.path))
-            {
-                selection.omitted.push(Omission {
-                    rule,
-                    reason: "trigger_not_matched".into(),
-                });
-                continue;
-            }
+        if untriggered.contains(id.as_str()) {
+            selection.omitted.push(Omission {
+                rule,
+                reason: "trigger_not_matched".into(),
+            });
+            continue;
         }
         if let (Some(review), Some(Ok(changed))) = (review, review_changes) {
             if crate::review_input::scope_changes(review, changed).is_empty() {
@@ -558,7 +590,7 @@ pub fn build_with_context(
         blocking_reasons.push(format!("Cannot determine review changes: {error:#}"));
     }
     let selection = select_rules(project, name, review_changes, check_changes);
-    validate_dependencies(project, &selection)?;
+    validate_dependencies(project, &selection.scheduled)?;
     if review_changes.is_some_and(std::result::Result::is_ok)
         && snapshot_changed_during_comparison(project, &snapshot)
     {
@@ -653,17 +685,9 @@ pub fn apply(project: &mut Project, plan: &Plan) {
 }
 
 /// Resolve only exact identities in the effective selection; never expand it.
-/// A prerequisite omitted by its trigger has nothing to check and counts as satisfied.
-fn validate_dependencies(project: &Project, selection: &RuleSelection) -> Result<()> {
+fn validate_dependencies(project: &Project, scheduled: &[Rule]) -> Result<()> {
     use std::collections::BTreeMap;
-    let untriggered: BTreeSet<_> = selection
-        .omitted
-        .iter()
-        .filter(|o| o.rule.kind == "check")
-        .map(|o| o.rule.id.as_str())
-        .collect();
-    let checks: BTreeMap<_, _> = selection
-        .scheduled
+    let checks: BTreeMap<_, _> = scheduled
         .iter()
         .filter(|r| r.kind == "check")
         .map(|r| (r.id.as_str(), r))
@@ -675,9 +699,7 @@ fn validate_dependencies(project: &Project, selection: &RuleSelection) -> Result
                 "Check {}: depends_on {dependency:?} refers to an AI review; only check dependencies are supported",
                 rule.id
             );
-            if !checks.contains_key(dependency.as_str())
-                && !untriggered.contains(dependency.as_str())
-            {
+            if !checks.contains_key(dependency.as_str()) {
                 let candidates: Vec<_> = project
                     .checks
                     .iter()

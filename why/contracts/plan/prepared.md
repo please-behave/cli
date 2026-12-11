@@ -72,7 +72,8 @@ Undeterminable changes block the plan rather than omitting a review as unchanged
 A check's triggers are evaluated only at `pre-commit` and `commit-msg` against the
 staged files and at `pre-push` against the files of the pushed ranges; at other
 points, and when those changes cannot be determined, the check is scheduled. A
-check omitted by its triggers satisfies the `depends_on` of the checks that name it.
+check that a scheduled check depends on, directly or transitively, is scheduled
+whatever its triggers.
 
 `checks_only` records the invocation mode. It keeps selected reviews visible but
 prepares no review input, evaluates no review triggers and requires no change base or

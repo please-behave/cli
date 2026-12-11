@@ -13,13 +13,15 @@ decision: >-
   (files of the pushed ranges). At every other point the check runs regardless
   of its triggers and needs no change base. When the changes cannot be
   determined, the check runs instead of blocking the plan. A check whose
-  triggers do not match is omitted with trigger_not_matched and counts as a
-  satisfied prerequisite for its dependents. The triggers do not limit the run
-  context the check receives.
+  triggers do not match is omitted with trigger_not_matched, unless a selected
+  check depends on it, directly or transitively: a selected check selects its
+  prerequisites. The triggers do not limit the run context the check receives.
 rationale: >-
   Commit and push hooks review a change and run often, so skipping there saves
   the most waiting. Other points review the state, which a check must judge
   whole, and a required change base would make them fail where they work
   today. Running when in doubt keeps a missed failure impossible at the cost of
-  time only. An omitted prerequisite has nothing to check, so holding back its
-  dependents would turn a skip into a failure.
+  time only. A dependent needs its prerequisites' effects, such as a build
+  artifact (REQ-0050): run without them it would test a missing or stale
+  result, and omitting a dependent whose own triggers match would hide a
+  change to its inputs.

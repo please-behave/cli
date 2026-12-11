@@ -135,10 +135,9 @@ fn dispatch_plan(checks: &[&Check], history: &crate::scheduling::History) -> Dis
     let dependencies: Vec<Vec<usize>> = checks
         .iter()
         .map(|c| {
-            // A prerequisite omitted by its trigger is not scheduled and counts as satisfied.
             c.depends_on
                 .iter()
-                .filter_map(|d| identities.get(d.as_str()).copied())
+                .map(|d| identities[d.as_str()])
                 .collect()
         })
         .collect();

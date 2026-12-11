@@ -8,10 +8,12 @@ description: >-
   cannot be determined, the check must be selected. At every other execution
   point the check must be selected regardless of its triggers. A check
   without triggers must be selected as before. The triggers must not limit
-  the run context the check receives, and a check that depends on a check
-  omitted by its triggers must still run.
+  the run context the check receives. A check that a selected check depends
+  on, directly or transitively, must be selected whatever its triggers.
 rationale: >-
   Hooks then skip the tests and builds that a change cannot break, while a
-  check that runs needlessly only costs time and never hides a failure.
+  check that runs needlessly only costs time and never hides a failure. A
+  dependent needs the effects of its prerequisites, such as a build artifact,
+  so running it without them would test a missing or stale result.
 decisions:
   - DEC-0039
