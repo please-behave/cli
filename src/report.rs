@@ -426,11 +426,13 @@ fn validate_required_rules(plan: &crate::planner::Plan) -> Result<()> {
     ensure!(
         required.len() == plan.required_ids.len()
             && required == plan.scheduled.iter().map(|r| &r.id).collect()
-            && plan.omitted.iter().all(|o| matches!(
-                o.reason.as_str(),
-                "trigger_not_matched" | "no_changes"
-            ) && o.rule.kind == "review"
-                && !required.contains(&o.rule.id)
+            && plan.omitted.iter().all(|o| match o.rule.kind.as_str() {
+                "review" => matches!(o.reason.as_str(), "trigger_not_matched" | "no_changes"),
+                "check" =>
+                    o.reason == "trigger_not_matched"
+                        && matches!(plan.at.as_str(), "pre-commit" | "commit-msg" | "pre-push"),
+                _ => false,
+            } && !required.contains(&o.rule.id)
                 && o.rule
                     .origin
                     .as_ref()

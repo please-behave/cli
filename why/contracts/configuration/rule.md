@@ -22,6 +22,9 @@ Their command, resource, prompt, adapter profile, trigger and context semantics 
 by the [check reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#add-a-check) and
 [review reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#add-a-review). Structural schema
 validation alone does not validate a command grammar, file path, trigger or evidence.
+Checks and reviews share the trigger grammar. A check's trigger selects it only at
+`pre-commit`, `commit-msg` and `pre-push` and never limits its run context; the
+[prepared-plan contract](../plan/prepared.md) defines selection.
 
 ## Identity and labels
 

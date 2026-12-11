@@ -7,7 +7,7 @@ description: >-
   owner-assigned version. The batch must include the commit, each set's
   identity, optional display name, description and knowledge, and each member's
   rule identity, version, canonical digest, declared enabled state, effective
-  execution points in the set and, for a review with file-change triggers, the
+  execution points in the set and, for a rule with file-change triggers, the
   trigger flag.
   Invalid local inputs must fail before any batch is sent.
 rationale: >-

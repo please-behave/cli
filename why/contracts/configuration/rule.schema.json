@@ -141,6 +141,25 @@
           "type": "string",
           "minLength": 1,
           "default": null
+        },
+        "trigger": {
+          "$ref": "#/$defs/trigger",
+          "default": null
+        }
+      }
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "changed_files"
+      ],
+      "properties": {
+        "changed_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -173,19 +192,7 @@
           "default": {}
         },
         "trigger": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "changed_files"
-          ],
-          "properties": {
-            "changed_files": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
+          "$ref": "#/$defs/trigger",
           "default": null
         },
         "context": {

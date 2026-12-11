@@ -1,0 +1,25 @@
+id: DEC-0039
+name: Check Triggers Apply Only Where A Change Is Checked
+context: >-
+  A check runs at every execution point it is configured for, whatever the
+  change, so a push that touches only documentation still pays for every test
+  and build. Reviews already declare file-change triggers (DEC-0024). A check
+  limits its own work through the run context, so only whether it runs needs
+  deciding. At check and custom points reviews take their changes from
+  PLEASE_CHANGE_BASE, which a check never needed.
+decision: >-
+  A check may declare the same file-change triggers as a review. They select
+  the check only at pre-commit and commit-msg (staged files) and at pre-push
+  (files of the pushed ranges). At every other point the check runs regardless
+  of its triggers and needs no change base. When the changes cannot be
+  determined, the check runs instead of blocking the plan. A check whose
+  triggers do not match is omitted with trigger_not_matched and counts as a
+  satisfied prerequisite for its dependents. The triggers do not limit the run
+  context the check receives.
+rationale: >-
+  Commit and push hooks review a change and run often, so skipping there saves
+  the most waiting. Other points review the state, which a check must judge
+  whole, and a required change base would make them fail where they work
+  today. Running when in doubt keeps a missed failure impossible at the cost of
+  time only. An omitted prerequisite has nothing to check, so holding back its
+  dependents would turn a skip into a failure.

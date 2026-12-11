@@ -1,11 +1,11 @@
-//! Restricted, portable path globs for review selection.
+//! Restricted, portable path globs for selecting rules by changed files.
 use crate::{
-    config::ReviewTrigger,
+    config::Trigger,
     limits::{MAX_TRIGGER_PATTERN_BYTES, MAX_TRIGGER_PATTERNS},
 };
 use anyhow::{Result, ensure};
 
-pub fn validate(trigger: &ReviewTrigger) -> Result<()> {
+pub fn validate(trigger: &Trigger) -> Result<()> {
     ensure!(
         (1..=MAX_TRIGGER_PATTERNS).contains(&trigger.changed_files.len()),
         "changed_files requires 1..={MAX_TRIGGER_PATTERNS} patterns"
@@ -49,7 +49,7 @@ fn component(pattern: &str, path: &str) -> bool {
 }
 
 #[must_use]
-pub fn matches_path(trigger: &ReviewTrigger, path: &str) -> bool {
+pub fn matches_path(trigger: &Trigger, path: &str) -> bool {
     trigger.changed_files.iter().any(|pattern| {
         let parts: Vec<_> = path.split('/').collect();
         let mut row = vec![false; parts.len() + 1];
@@ -73,6 +73,6 @@ pub fn matches_path(trigger: &ReviewTrigger, path: &str) -> bool {
 }
 
 #[must_use]
-pub fn matches(trigger: &ReviewTrigger, paths: &std::collections::BTreeSet<String>) -> bool {
+pub fn matches(trigger: &Trigger, paths: &std::collections::BTreeSet<String>) -> bool {
     paths.iter().any(|path| matches_path(trigger, path))
 }

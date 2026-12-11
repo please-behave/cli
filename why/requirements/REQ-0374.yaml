@@ -1,0 +1,17 @@
+id: REQ-0374
+name: Triggers Select Checks At Commit And Push
+area: rules
+description: >-
+  A check that declares file-change triggers must be selected at pre-commit
+  and commit-msg only when a staged file matches one of them, and at pre-push
+  only when a changed file of a pushed range matches. When these changes
+  cannot be determined, the check must be selected. At every other execution
+  point the check must be selected regardless of its triggers. A check
+  without triggers must be selected as before. The triggers must not limit
+  the run context the check receives, and a check that depends on a check
+  omitted by its triggers must still run.
+rationale: >-
+  Hooks then skip the tests and builds that a change cannot break, while a
+  check that runs needlessly only costs time and never hides a failure.
+decisions:
+  - DEC-0039

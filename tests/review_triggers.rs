@@ -1,6 +1,6 @@
 #![cfg(unix)]
 mod support;
-use please::{config, git_snapshot, planner::Plan, report, review_trigger};
+use please::{config, git_snapshot, planner::Plan, report, trigger};
 use std::{fs, path::Path, process::Output};
 use support::write;
 
@@ -99,15 +99,11 @@ fn exact_glob_multiple_patterns_and_invalid_configuration() {
         ("**/.hidden", true),
         ("na?ve.md", true),
     ] {
-        let trigger = config::ReviewTrigger {
+        let trigger = config::Trigger {
             changed_files: vec![pattern.into()],
         };
-        review_trigger::validate(&trigger).unwrap();
-        assert_eq!(
-            review_trigger::matches(&trigger, &paths),
-            expected,
-            "{pattern}"
-        );
+        trigger::validate(&trigger).unwrap();
+        assert_eq!(trigger::matches(&trigger, &paths), expected, "{pattern}");
     }
     let root = fixture();
     for pattern in [
@@ -139,10 +135,10 @@ fn exact_glob_multiple_patterns_and_invalid_configuration() {
         "enabled = false",
     );
     assert!(config::load(root.path()).is_err());
-    let trigger = config::ReviewTrigger {
+    let trigger = config::Trigger {
         changed_files: vec!["absent".into(), "docs/**".into()],
     };
-    assert!(review_trigger::matches(&trigger, &paths));
+    assert!(trigger::matches(&trigger, &paths));
 }
 
 #[test]
@@ -608,7 +604,7 @@ fn imported_patterns_share_validation_and_consumer_paths() {
         .find(|r| r.id.ends_with(":quality"))
         .unwrap();
     let trigger = review.trigger.as_ref().unwrap();
-    assert!(!review_trigger::matches(
+    assert!(!trigger::matches(
         trigger,
         &git_snapshot::changed_paths(root.path(), "HEAD")
             .unwrap()
@@ -617,7 +613,7 @@ fn imported_patterns_share_validation_and_consumer_paths() {
             .collect()
     ));
     write(root.path(), "evidence", "Consumer changed\n");
-    assert!(review_trigger::matches(
+    assert!(trigger::matches(
         trigger,
         &git_snapshot::changed_paths(root.path(), "HEAD")
             .unwrap()

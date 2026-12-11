@@ -10,8 +10,9 @@ scope:
     Enforces run-scoped IDs: names, binding qualification and uniqueness within the
     effective selection.
   - >-
-    Selects reviews by file-change triggers using the restricted portable glob
-    grammar; the triggers also limit the scope of the review's input.
+    Selects reviews and, at commit and push, checks by file-change triggers
+    using the restricted portable glob grammar; a review's triggers also limit
+    the scope of its input.
   - >-
     Builds execution plans that describe the selected rules, input and context
     without running anything, shared by preview and execution.
@@ -36,7 +37,7 @@ must_not:
     imported rule identities.
 files:
   - src/rules.rs
-  - src/review_trigger.rs
+  - src/trigger.rs
   - src/planner.rs
 depends_on:
   - COMP-0003
@@ -86,3 +87,4 @@ requirements:
   - REQ-0332
   - REQ-0354
   - REQ-0363
+  - REQ-0374

@@ -333,10 +333,8 @@ fn prepare_rule(
             version: version.to_owned(),
             digest,
             enabled: rule.enabled,
-            file_change_triggers: rule
-                .review
-                .as_ref()
-                .is_some_and(|review| review.trigger.is_some()),
+            file_change_triggers: rule.check.as_ref().is_some_and(|c| c.trigger.is_some())
+                || rule.review.as_ref().is_some_and(|r| r.trigger.is_some()),
         },
     ))
 }

@@ -65,12 +65,17 @@ order do not change serialized rule order.
 
 `disabled_rules` lists disabled definitions separately, with no selection reasons;
 they are never results. `omitted` contains applicable reviews excluded for
-`trigger_not_matched`, or `no_changes` when no triggers were declared. They have no
+`trigger_not_matched`, or `no_changes` when no triggers were declared, and checks
+excluded for `trigger_not_matched`. They have no
 required ID, result, prepared context, parameter resolution or call estimate.
 Undeterminable changes block the plan rather than omitting a review as unchanged.
+A check's triggers are evaluated only at `pre-commit` and `commit-msg` against the
+staged files and at `pre-push` against the files of the pushed ranges; at other
+points, and when those changes cannot be determined, the check is scheduled. A
+check omitted by its triggers satisfies the `depends_on` of the checks that name it.
 
 `checks_only` records the invocation mode. It keeps selected reviews visible but
-prepares no review input, evaluates no triggers and requires no change base or
+prepares no review input, evaluates no review triggers and requires no change base or
 adapter availability. Execution reports those reviews as NOT_RUN; success covers
 checks alone. Configuration structure is still validated.
 

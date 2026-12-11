@@ -5,7 +5,7 @@ use crate::{
     git_snapshot::Snapshot,
     limits::MAX_SCOPE_CONTENT_BYTES,
     review_context::{self, Excerpt},
-    review_trigger,
+    trigger,
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -64,7 +64,7 @@ pub fn scope_changes<'a>(review: &Review, changes: &'a ChangeSet) -> Vec<&'a Cha
             review
                 .trigger
                 .as_ref()
-                .is_none_or(|trigger| review_trigger::matches_path(trigger, &change.path))
+                .is_none_or(|trigger| trigger::matches_path(trigger, &change.path))
         })
         .collect()
 }

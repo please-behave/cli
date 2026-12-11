@@ -296,6 +296,8 @@ pub struct Check {
     pub source_root: PathBuf,
     pub rule_directory: PathBuf,
     pub timeout_seconds: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<Trigger>,
     pub run_at: Vec<String>,
     pub parameters: crate::parameters::Binding,
 }
@@ -310,7 +312,7 @@ pub struct Review {
     pub adapter_parameters: BTreeMap<String, serde_json::Value>,
     #[serde(flatten)]
     pub inclusion: ReviewInclusion,
-    pub trigger: Option<ReviewTrigger>,
+    pub trigger: Option<Trigger>,
     pub adapter: Option<String>,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -367,6 +369,8 @@ pub struct CheckDefinition {
     pub command: crate::check_command::Command,
     #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<Trigger>,
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -381,7 +385,7 @@ pub struct ReviewDefinition {
     pub include_content: bool,
     #[serde(default)]
     pub include_change_set: bool,
-    pub trigger: Option<ReviewTrigger>,
+    pub trigger: Option<Trigger>,
     pub adapter: Option<String>,
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -389,7 +393,7 @@ pub struct ReviewDefinition {
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ReviewTrigger {
+pub struct Trigger {
     pub changed_files: Vec<String>,
 }
 #[derive(Debug)]
@@ -663,6 +667,9 @@ fn validated_adapters(
 fn validate_check(check: &Check, ids: &mut BTreeSet<String>) -> Result<()> {
     identity(&check.id, &check.description, ids)?;
     timeout(check.timeout_seconds)?;
+    if let Some(trigger) = &check.trigger {
+        crate::trigger::validate(trigger)?;
+    }
     for dependency in &check.depends_on {
         ensure!(
             !dependency.is_empty()
@@ -690,7 +697,7 @@ fn validate_review(
 ) -> Result<()> {
     identity(&review.id, &review.description, ids)?;
     if let Some(trigger) = &review.trigger {
-        crate::review_trigger::validate(trigger)?;
+        crate::trigger::validate(trigger)?;
     }
     ensure!(
         review.context.len() <= MAX_CONTEXT_ENTRIES,

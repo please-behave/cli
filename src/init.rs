@@ -87,6 +87,7 @@ pub fn init(root: &Path) -> Result<usize> {
                     "{runner} @rule/{entrypoint}"
                 ))?,
                 timeout_seconds: 30,
+                trigger: None,
             }),
             review: None,
         })?)

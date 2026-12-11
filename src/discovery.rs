@@ -409,6 +409,7 @@ fn load_rules(
                         source_root: root.to_path_buf(),
                         rule_directory: full,
                         timeout_seconds: check.timeout_seconds,
+                        trigger: check.trigger,
                         run_at: rule.run_at.clone(),
                         parameters: crate::parameters::Binding::local(rule.parameters),
                     },

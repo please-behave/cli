@@ -24,13 +24,13 @@ mod repository_identity;
 pub mod review_context;
 pub mod review_contract;
 pub mod review_input;
-pub mod review_trigger;
 pub mod reviews;
 pub mod rule_digest;
 pub mod rules;
 mod run;
 mod scheduling;
 pub mod terminal;
+pub mod trigger;
 
 pub use run::{
     Progress, VerificationMode, verify, verify_project, verify_project_at,

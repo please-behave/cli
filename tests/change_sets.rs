@@ -285,3 +285,173 @@ fn scope_file_limit_outside_its_range_is_a_configuration_error() {
         assert!(error.contains("review.max_scope_files"), "{error}");
     }
 }
+
+fn triggered_check(root: &Path, id: &str, point: &str, trigger: Option<&str>, extra: &str) {
+    let trigger = trigger.map_or(String::new(), |pattern| {
+        format!("[check.trigger]\nchanged_files = [{pattern:?}]\n")
+    });
+    write(
+        root,
+        &format!(".please/checks/{id}/rule.toml"),
+        &format!(
+            "id = {id:?}\ndescription = 'Check'\nrun_at = [{point:?}]\n{extra}[check]\ncommand = 'true'\n{trigger}"
+        ),
+    );
+}
+fn selection(root: &Path, point: &str) -> (Vec<String>, Vec<(String, String)>) {
+    let prepared = planner::build(&config::load(root).unwrap(), Some(point), false).unwrap();
+    assert!(
+        prepared.plan.executable(),
+        "{:?}",
+        prepared.plan.blocking_reasons
+    );
+    (
+        prepared.plan.scheduled.into_iter().map(|r| r.id).collect(),
+        prepared
+            .plan
+            .omitted
+            .into_iter()
+            .map(|o| (o.rule.id, o.reason))
+            .collect(),
+    )
+}
+fn omitted(id: &str) -> Vec<(String, String)> {
+    vec![(id.into(), "trigger_not_matched".into())]
+}
+
+#[test]
+fn check_triggers_select_checks_by_staged_files() {
+    // @verifies REQ-0374: a triggered check runs at pre-commit only when a staged file matches; untriggered checks always run.
+    let root = fixture();
+    triggered_check(root.path(), "src", "pre-commit", Some("src/**"), "");
+    triggered_check(root.path(), "all", "pre-commit", None, "");
+    support::assert_rule_contract(
+        &fs::read_to_string(root.path().join(".please/checks/src/rule.toml")).unwrap(),
+    );
+    write(root.path(), "src/a.rs", "fn a() {}\n");
+    write(root.path(), "docs/a.md", "# A\n");
+    support::commit_all(root.path());
+    write(root.path(), "docs/a.md", "# Changed\n");
+    git(root.path(), &["add", "docs/a.md"]);
+    assert_eq!(
+        selection(root.path(), "pre-commit"),
+        (vec!["all".into()], omitted("src"))
+    );
+    write(root.path(), "src/a.rs", "fn b() {}\n");
+    git(root.path(), &["add", "src/a.rs"]);
+    assert_eq!(
+        selection(root.path(), "pre-commit"),
+        (vec!["all".into(), "src".into()], vec![])
+    );
+}
+
+#[test]
+fn check_triggers_select_checks_by_pushed_files() {
+    // @verifies REQ-0374: at pre-push a triggered check runs only when a file of the pushed commits matches.
+    let root = fixture();
+    triggered_check(root.path(), "src", "pre-push", Some("src/**"), "");
+    write(root.path(), "src/a.rs", "fn a() {}\n");
+    support::commit_all(root.path());
+    let pushed = git(root.path(), &["rev-parse", "HEAD"]);
+    git(
+        root.path(),
+        &["update-ref", "refs/remotes/origin/main", &pushed],
+    );
+    write(root.path(), "docs/a.md", "# A\n");
+    support::commit_all(root.path());
+    assert_eq!(selection(root.path(), "pre-push"), (vec![], omitted("src")));
+    write(root.path(), "src/a.rs", "fn b() {}\n");
+    support::commit_all(root.path());
+    assert_eq!(
+        selection(root.path(), "pre-push"),
+        (vec!["src".into()], vec![])
+    );
+}
+
+#[test]
+fn check_triggers_are_ignored_where_no_change_is_checked() {
+    // @verifies REQ-0374: at check a triggered check runs whatever changed.
+    let root = fixture();
+    triggered_check(root.path(), "src", "check", Some("src/**"), "");
+    write(root.path(), "docs/a.md", "# A\n");
+    support::commit_all(root.path());
+    assert_eq!(
+        selection(root.path(), "check"),
+        (vec!["src".into()], vec![])
+    );
+}
+
+#[test]
+fn a_triggered_check_runs_when_the_changes_cannot_be_determined() {
+    // @verifies REQ-0374: an unavailable pushed range runs the check instead of blocking the plan.
+    let root = fixture();
+    triggered_check(root.path(), "src", "pre-push", Some("src/**"), "");
+    write(root.path(), "docs/a.md", "# A\n");
+    support::commit_all(root.path());
+    write(
+        root.path(),
+        ".git/refs/remotes/origin/main",
+        &format!("{}\n", "1".repeat(40)),
+    );
+    assert!(change_set::collect(root.path(), "pre-push", None).is_err());
+    assert_eq!(
+        selection(root.path(), "pre-push"),
+        (vec!["src".into()], vec![])
+    );
+}
+
+#[test]
+fn an_invalid_check_trigger_is_a_configuration_error() {
+    // @verifies REQ-0171: check trigger patterns follow the same grammar as review triggers.
+    let root = fixture();
+    triggered_check(
+        root.path(),
+        "src",
+        "pre-commit",
+        Some("src/../x"),
+        "enabled = false\n",
+    );
+    let error = format!("{:#}", config::load(root.path()).unwrap_err());
+    assert!(error.contains("invalid changed_files pattern"), "{error}");
+}
+
+#[test]
+fn a_prerequisite_omitted_by_its_trigger_does_not_hold_back_its_dependents() {
+    // @verifies REQ-0374: a check depending on an omitted check still runs, and the report stays consistent.
+    let root = fixture();
+    triggered_check(root.path(), "src", "pre-commit", Some("src/**"), "");
+    triggered_check(
+        root.path(),
+        "after",
+        "pre-commit",
+        None,
+        "depends_on = ['src']\n",
+    );
+    write(root.path(), "docs/a.md", "# A\n");
+    support::stage_all(root.path());
+    assert_eq!(
+        selection(root.path(), "pre-commit"),
+        (vec!["after".into()], omitted("src"))
+    );
+    let please = || {
+        let mut command = support::command(env!("CARGO_BIN_EXE_please"));
+        command.current_dir(root.path());
+        command
+    };
+    assert!(please().args(["sync", "--yes"]).status().unwrap().success());
+    let out = please()
+        .args(["run", "--at", "pre-commit"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{:?} {} {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = please::report::read(root.path()).unwrap();
+    assert_eq!(report.results.len(), 1);
+    assert_eq!(report.results[0].id, "after");
+    support::assert_report_contract(&serde_json::to_value(&report).unwrap());
+}

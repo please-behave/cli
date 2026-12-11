@@ -279,7 +279,17 @@ fn rule_for(
     }
 }
 
-fn select_rules(project: &Project, point: &str, changes: Option<&ChangeResult>) -> RuleSelection {
+/// Only these points check a change; every other point checks the state (DEC-0039).
+fn selects_checks_by_change(point: &str) -> bool {
+    matches!(point, "pre-commit" | "commit-msg" | "pre-push")
+}
+
+fn select_rules(
+    project: &Project,
+    point: &str,
+    review_changes: Option<&ChangeResult>,
+    check_changes: Option<&change_set::ChangeSet>,
+) -> RuleSelection {
     let mut selection = RuleSelection::default();
     for candidate in candidates(project) {
         let id = candidate.id;
@@ -292,7 +302,25 @@ fn select_rules(project: &Project, point: &str, changes: Option<&ChangeResult>) 
             selection.disabled_rules.push(rule);
             continue;
         }
-        if let (Some(review), Some(Ok(changed))) = (review, changes) {
+        let check_trigger = project
+            .checks
+            .iter()
+            .find(|r| r.id == *id)
+            .and_then(|r| r.trigger.as_ref());
+        if let (Some(trigger), Some(changed)) = (check_trigger, check_changes) {
+            if !changed
+                .files
+                .iter()
+                .any(|change| crate::trigger::matches_path(trigger, &change.path))
+            {
+                selection.omitted.push(Omission {
+                    rule,
+                    reason: "trigger_not_matched".into(),
+                });
+                continue;
+            }
+        }
+        if let (Some(review), Some(Ok(changed))) = (review, review_changes) {
             if crate::review_input::scope_changes(review, changed).is_empty() {
                 selection.omitted.push(Omission {
                     rule,
@@ -417,6 +445,10 @@ fn normalized_checks(project: &Project, point: &str) -> Vec<Check> {
         .cloned()
         .collect();
     for check in &mut checks {
+        if let Some(trigger) = &mut check.trigger {
+            trigger.changed_files.sort();
+            trigger.changed_files.dedup();
+        }
         check.run_at.sort();
     }
     checks
@@ -503,20 +535,31 @@ pub fn build_with_context(
         "unknown execution point: {name}"
     );
     let snapshot = capture_snapshot(project);
-    let needs_changes = !checks_only
+    let needs_review_changes = !checks_only
         && project
             .reviews
             .iter()
             .any(|r| r.enabled && selects(project, name, &r.id));
-    let changes = needs_changes.then(|| change_set::collect(&project.root, name, hook));
+    let needs_check_changes = selects_checks_by_change(name)
+        && project
+            .checks
+            .iter()
+            .any(|r| r.enabled && r.trigger.is_some() && selects(project, name, &r.id));
+    let changes = (needs_review_changes || needs_check_changes)
+        .then(|| change_set::collect(&project.root, name, hook));
+    let review_changes = changes.as_ref().filter(|_| needs_review_changes);
+    // A check whose changes cannot be determined runs rather than blocking the plan.
+    let check_changes = changes
+        .as_ref()
+        .filter(|_| needs_check_changes)
+        .and_then(|result| result.as_ref().ok());
     let mut blocking_reasons = Vec::new();
-    if let Some(Err(error)) = &changes {
+    if let Some(Err(error)) = review_changes {
         blocking_reasons.push(format!("Cannot determine review changes: {error:#}"));
     }
-    let selection = select_rules(project, name, changes.as_ref());
-    validate_dependencies(project, &selection.scheduled)?;
-    if needs_changes
-        && changes.as_ref().is_some_and(std::result::Result::is_ok)
+    let selection = select_rules(project, name, review_changes, check_changes);
+    validate_dependencies(project, &selection)?;
+    if review_changes.is_some_and(std::result::Result::is_ok)
         && snapshot_changed_during_comparison(project, &snapshot)
     {
         blocking_reasons.push(
@@ -535,7 +578,7 @@ pub fn build_with_context(
     let mut context = context_plan(&active);
     let mut review_input = None;
     if !active.is_empty() && blocking_reasons.is_empty() {
-        match prepare_review_input(project, name, hook, &active, &snapshot, changes.as_ref()) {
+        match prepare_review_input(project, name, hook, &active, &snapshot, review_changes) {
             Ok(input) => {
                 describe_input(&mut context, &active, &input);
                 review_input = Some(input);
@@ -610,9 +653,17 @@ pub fn apply(project: &mut Project, plan: &Plan) {
 }
 
 /// Resolve only exact identities in the effective selection; never expand it.
-fn validate_dependencies(project: &Project, scheduled: &[Rule]) -> Result<()> {
+/// A prerequisite omitted by its trigger has nothing to check and counts as satisfied.
+fn validate_dependencies(project: &Project, selection: &RuleSelection) -> Result<()> {
     use std::collections::BTreeMap;
-    let checks: BTreeMap<_, _> = scheduled
+    let untriggered: BTreeSet<_> = selection
+        .omitted
+        .iter()
+        .filter(|o| o.rule.kind == "check")
+        .map(|o| o.rule.id.as_str())
+        .collect();
+    let checks: BTreeMap<_, _> = selection
+        .scheduled
         .iter()
         .filter(|r| r.kind == "check")
         .map(|r| (r.id.as_str(), r))
@@ -624,7 +675,9 @@ fn validate_dependencies(project: &Project, scheduled: &[Rule]) -> Result<()> {
                 "Check {}: depends_on {dependency:?} refers to an AI review; only check dependencies are supported",
                 rule.id
             );
-            if !checks.contains_key(dependency.as_str()) {
+            if !checks.contains_key(dependency.as_str())
+                && !untriggered.contains(dependency.as_str())
+            {
                 let candidates: Vec<_> = project
                     .checks
                     .iter()

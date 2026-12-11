@@ -27,7 +27,7 @@ const KEY: &str = "offline-test-bearer";
 const REGISTRATION_REPOSITORY: &str = "fixture.example/owner/repository";
 const CHECK_DIRECTORY: &str = ".please/checks/check-fixture";
 const REVIEW_DIRECTORY: &str = "sets/core/reviews/review-fixture";
-const CHECK_RULE: &str = "id = 'check-fixture'\nversion = '1.0'\nname = 'Fixture check'\ndescription = 'Check'\nenabled = false\n[check]\ncommand = 'unused-check-command'\n";
+const CHECK_RULE: &str = "id = 'check-fixture'\nversion = '1.0'\nname = 'Fixture check'\ndescription = 'Check'\nenabled = false\n[check]\ncommand = 'unused-check-command'\ntrigger = { changed_files = ['src/**'] }\n";
 const REVIEW_RULE: &str = "id = 'review-fixture'\nversion = '2.3'\ndescription = 'Review'\n[review]\nprompt = 'prompt.md'\n";
 const KNOWLEDGE: &str = "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixture value\nplacement: Fixture placement\nconditions:\n  - statement: Fixture condition\n    rationale: Fixture rationale\nextension: [true, preserved]\n";
 const SET_KNOWLEDGE: &str = "purpose: Fixture\naudience: Maintainers\ncommonality: Repository checks\nrules:\n  - rule: check-fixture\n    role: Checks inputs\nadmission: [Checks repository inputs]\nexecution_points: Check\n";
@@ -863,7 +863,7 @@ fn write_registration_inputs(project: &Path) {
 }
 
 #[test]
-// @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes.
+// @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes, with the trigger flag of checks and reviews.
 fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
     let root = registration_fixture();
     let project = root.path();
@@ -963,12 +963,12 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         let check_member = json!({
             "source": REGISTRATION_REPOSITORY, "path": CHECK_DIRECTORY, "id": "check-fixture",
             "version": "1.0", "digest": check, "enabled": false,
-            "execution_points": ["check"],
+            "file_change_triggers": true,             "execution_points": ["check"],
         });
         let shared_check_member = json!({
             "source": REGISTRATION_REPOSITORY, "path": CHECK_DIRECTORY, "id": "check-fixture",
             "version": "1.0", "digest": check, "enabled": false,
-            "execution_points": ["check", "pre-push"],
+            "file_change_triggers": true,             "execution_points": ["check", "pre-push"],
         });
         let review_member = json!({
             "source": REGISTRATION_REPOSITORY, "path": REVIEW_DIRECTORY, "id": "review-fixture",
