@@ -1,4 +1,0 @@
-# Each rule directory must stay self-contained (@rule/smoke.py); this smoke test differs from release-smoke only in one publish step.
-.please/checks/native-smoke/smoke.py
-# Each rule directory must stay self-contained (@rule/smoke.py); this smoke test differs from native-smoke only in one publish step.
-.please/checks/release-smoke/smoke.py
