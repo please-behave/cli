@@ -1,7 +1,7 @@
 # Please Behave repository rules
 
-This repository uses unversioned deterministic Rules with three pinned external
-Rule Sets: repository conventions, security and open-source software. The imported repository-conventions set also runs two advisory Reviews through the
+This repository uses unversioned deterministic Rules with the pinned external
+Rule Sets of `config.toml`. The imported repository-conventions set also runs two advisory Reviews through the
 independently imported Gemini Flash-Lite adapter profile: a header-only wording Review at
 commit-msg and a conditional AGENTS.md quality Review that runs only at check.
 Pre-commit, pre-push and release points select checks only.
@@ -39,17 +39,9 @@ please run --at pre-commit --plan
 please status --details
 ```
 
-The exact published governor pin is recorded in mise.toml, shared by local
-hooks and GitHub Actions. The AGENTS.md review is triggered only by changes to AGENTS.md.
-Do not use a candidate built from this checkout as the governor.
+The AGENTS.md review is triggered only by changes to AGENTS.md.
 The imported `statistics-workflow` Check validates the structure of `.github/workflows/statistics.yml`, which
 sends the badge statistics.
-Agents rely on pre-commit and pre-push for final validation; targeted diagnostic
-checks remain permitted by AGENTS.md.
-Use `--fail-fast` only for targeted diagnosis when the first blocker is enough;
-normal hooks, CI and release validation collect independent findings. Configuration
-explicitly keeps running checks alive after fail-fast triggers.
-Developers can run the gate manually with `please run --at pre-push`.
 
 The general [configuration reference](https://github.com/please-behave/docs/blob/main/src/configuration.md) describes the schema. Reports remain ignored.
 
@@ -71,8 +63,7 @@ Offline release tests require no external release cache or adapter calls.
 Releases and auto-merges newer stable versions, including major updates, after
 checks pass. Governor updates have no dependency cooldown; ordinary dependency
 policies remain unchanged. CI installs the proposed pin before running checks.
-Renovate runs determine update timing. Local governor preparation uses the same
-pin; candidate binaries never become the governor.
+Renovate runs determine update timing.
 
 ## Governor version source
 
@@ -80,4 +71,4 @@ The exact published governor version is the `github:please-behave/cli` tool entr
 in `mise.toml`. `mise install` installs the released executable through the GitHub
 backend with checksum and available artifact-attestation verification. Run
 `mise exec -- please --version` to inspect it. The published Action uses that installed executable
-with `install: 'false'`; `sync: 'true'` synchronizes before execution. Candidate binaries never become the governor.
+with `install: 'false'`; `sync: 'true'` synchronizes before execution.

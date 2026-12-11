@@ -184,10 +184,6 @@ Git and a native compiler/linker are host prerequisites.
 Run Git through `mise exec -- git …` so hooks inherit the configured tools.
 Commit and push hooks provide final validation.
 
-Repository governance uses the separately installed published release pinned
-in `mise.toml`. Builds from this checkout are candidates under test and must
-not replace that governor.
-
 ## License
 
 Please Behave is licensed under
