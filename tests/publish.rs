@@ -2525,3 +2525,30 @@ fn diagnostics_fall_back_to_the_codes_of_the_cli() {
         );
     }
 }
+
+#[test]
+// @verifies REQ-0377: registration fails for an undeclared `@source/` reference and covers declared shared paths.
+fn registration_requires_declared_shared_paths_for_source_references() {
+    let root = registration_fixture();
+    let project = root.path();
+    let rule = format!("{CHECK_DIRECTORY}/rule.toml");
+    let referencing = CHECK_RULE.replace("unused-check-command", "@source/lib/util.sh");
+    let dry_run = || cli(project, &["register", "--dry-run"], None);
+    support::write(project, "lib/util.sh", "util\n");
+    support::write(project, &rule, &referencing);
+    support::commit_all(project);
+    let output = dry_run();
+    assert_output(&output, 2, "argument \"@source/lib/util.sh\" lies outside");
+    assert_output(&output, 2, "rule check-fixture");
+
+    support::write(
+        project,
+        &rule,
+        &format!("shared_paths = ['lib']\n{referencing}"),
+    );
+    support::commit_all(project);
+    assert_output(&dry_run(), 0, "Registration documents validated.");
+
+    support::write(project, "lib/util.sh", "changed\n");
+    assert_output(&dry_run(), 2, "lib/util.sh differs from the current commit");
+}

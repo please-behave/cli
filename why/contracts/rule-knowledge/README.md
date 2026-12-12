@@ -35,7 +35,8 @@ The CLI derives the source from the project's network Git origin or the
 configured network Git selector of the import. The digest also covers the
 complete parsed `rule.toml` and, under
 [REQ-0376](../../requirements/REQ-0376.yaml), the content hashes of the other
-Git-tracked files of the rule directory.
+Git-tracked files of the rule directory and of the shared paths that the
+rule declares under [REQ-0377](../../requirements/REQ-0377.yaml).
 
 [REQ-0353](../../requirements/REQ-0353.yaml) requires the digest to include the
 complete parsed rule knowledge object, including unfamiliar fields. Values

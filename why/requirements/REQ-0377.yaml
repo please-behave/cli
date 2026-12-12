@@ -1,0 +1,24 @@
+id: REQ-0377
+name: Rules Declare Shared Paths of Their Source Repository
+area: rules
+description: >-
+  A rule definition may declare `shared_paths`, a list of at most 64
+  repository-relative files or directories of its source repository outside the
+  rule directory, each at most 256 characters. A path must follow the
+  restrictions of `@source/`: nonempty components separated by `/`, without
+  `.`, `..`, backslashes or drive prefixes, and never inside `.please/` or a
+  Rule Set directory. It must exist and hold Git-tracked files; for an imported
+  rule it is resolved in the snapshot of its pinned commit. The Git-tracked
+  files below the declared paths must enter the `shared_files` member of the
+  rule digest under their repository-relative paths, with the hashing,
+  symbolic link rule and bounds of REQ-0376, and the declaration is part of the
+  parsed definition. Every `@source/` argument of the check command must lie
+  inside the rule directory or a declared path; otherwise the rule must have no
+  digest and registration must fail for it, naming the rule and the argument.
+  Registration must require the declared files to match the commit.
+rationale: >-
+  A file that a command reads from outside the rule directory is covered by the
+  digest, so a result cannot verify against a registration whose logic it did
+  not run, and an unlisted file cannot be forgotten.
+decisions:
+  - why:DEC-0040

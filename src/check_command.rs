@@ -109,6 +109,17 @@ impl Command {
         })
     }
 
+    /// The `@source/` arguments with their paths relative to the source repository.
+    pub(crate) fn source_references(&self) -> Vec<(&str, &str)> {
+        self.arguments
+            .iter()
+            .filter_map(|argument| match reference(argument) {
+                Ok(Some(Reference::Path("@source", suffix))) => Some((argument.as_str(), suffix)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Names of the rule parameters this command refers to.
     pub(crate) fn parameter_names(&self) -> Vec<&str> {
         self.arguments

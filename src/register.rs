@@ -110,9 +110,12 @@ pub(crate) fn send_with_authorization(
         rules: Vec::with_capacity(directories.len()),
     };
     let mut members = BTreeMap::new();
+    let mut shared = BTreeSet::new();
     for directory in &directories {
-        let (rule, verification) = prepare_rule(root, directory, &source, &tree, &tracked)
-            .with_context(|| format!("cannot register rule directory {}", directory.display()))?;
+        let (rule, verification) =
+            prepare_rule(root, directory, &source, &tree, &tracked, &mut shared).with_context(
+                || format!("cannot register rule directory {}", directory.display()),
+            )?;
         batch.rules.push(rule);
         members.insert(directory.clone(), verification);
     }
@@ -125,7 +128,7 @@ pub(crate) fn send_with_authorization(
     .context("cannot prepare Rule Set registration batch")?;
     let targets_body = targets::prepare(&config.targets)
         .context("cannot prepare deployment target registration batch")?;
-    require_clean_inputs(root, &directories, &set_paths, &head)?;
+    require_clean_inputs(root, &directories, &shared, &set_paths, &head)?;
     let Some((gateway_url, endpoint)) = delivery else {
         show("Registration documents validated.");
         return Ok(());
@@ -326,6 +329,7 @@ fn prepare_rule(
     source: &str,
     tree: &BTreeMap<&str, (&str, &str)>,
     tracked: &BTreeMap<String, rule_digest::files::Entry>,
+    shared: &mut BTreeSet<PathBuf>,
 ) -> Result<(Value, sets::Member)> {
     let definition_path = directory.join("rule.toml");
     let definition = committed_text(root, &definition_path, MAX_METADATA_BYTES, tree)?;
@@ -338,8 +342,15 @@ fn prepare_rule(
     let knowledge = committed_text(root, &knowledge_path, MAX_METADATA_BYTES, tree)
         .with_context(|| format!("rule {} requires a committed rule.yaml", rule.id))?;
     let knowledge = knowledge::validate(&knowledge, &knowledge_path, &rule.id, &knowledge::RULE)?;
-    let files =
-        rule_digest::files::manifest(root, &rule_digest::portable_path(directory)?, tracked)?;
+    let declared = rule_digest::files::declared(&rule)?;
+    shared.extend(declared.iter().map(PathBuf::from));
+    let (files, shared_files) = rule_digest::files::covered(
+        root,
+        &rule_digest::portable_path(directory)?,
+        &rule,
+        declared,
+        tracked,
+    )?;
     let document = rule_digest::rule_document(
         root,
         directory,
@@ -349,6 +360,7 @@ fn prepare_rule(
         rule_digest::Covered {
             definition,
             files,
+            shared_files,
             knowledge,
         },
         |prompt| {
@@ -379,6 +391,7 @@ fn prepare_rule(
 fn require_clean_inputs(
     root: &Path,
     directories: &BTreeSet<PathBuf>,
+    shared: &BTreeSet<PathBuf>,
     set_paths: &BTreeSet<PathBuf>,
     commit: &str,
 ) -> Result<()> {
@@ -402,7 +415,9 @@ fn require_clean_inputs(
         let path = Path::new(change.get(3..).context("invalid Git status entry")?);
         ensure!(
             !directories.contains(Path::new("."))
-                && !path.ancestors().any(|part| directories.contains(part))
+                && !path
+                    .ancestors()
+                    .any(|part| directories.contains(part) || shared.contains(part))
                 && !set_paths.contains(path)
                 && !set_knowledge.contains(path),
             "{} differs from the current commit",

@@ -59,6 +59,21 @@ configuration error that identifies the rule, including when it is disabled.
 The field records the rule owner's version and has no effect on configuration
 API compatibility or rule execution.
 
+## Shared paths
+
+`shared_paths` is an optional array of repository-relative files or directories
+of the rule's source repository outside the rule directory: at most 64 entries
+of at most 256 characters. Each follows the restrictions of `@source/`: nonempty
+components separated by `/`, without `.`, `..`, backslashes or drive prefixes,
+and never inside `.please/` or a Rule Set directory. Each must exist and hold
+Git-tracked files. The Git-tracked files below the declared paths enter the
+rule digest as shared files, and the declaration is part of the digest like
+every other field. Every `@source/` argument of a check command must lie inside
+the rule directory or a declared path, otherwise the rule has no digest and
+registration fails for it. See
+[REQ-0377](../../requirements/REQ-0377.yaml) and
+[why:DEC-0040](https://github.com/please-behave/why/blob/main/why/decisions/DEC-0040.yaml).
+
 ## Enabled state, enforcement and assignment
 
 `enabled` controls whether a Rule may execute. Disabled definitions remain

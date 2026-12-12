@@ -356,6 +356,10 @@ pub struct RuleDefinition {
     pub blocking: Option<bool>,
     #[serde(default)]
     pub run_at: Vec<String>,
+    /// Paths of the source repository outside the rule directory that the
+    /// rule digest covers as shared code.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_paths: Vec<String>,
     #[serde(default)]
     pub parameters: BTreeMap<String, crate::parameters::Declaration>,
     pub check: Option<CheckDefinition>,

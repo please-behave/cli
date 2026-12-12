@@ -7,9 +7,9 @@ description: >-
   normalized Git identity of the project repository or import, the
   repository-relative rule directory, the source-local rule ID, the covered
   review prompt and knowledge fields, the complete parsed rule.toml as
-  `definition`, the file manifest of REQ-0376 as `files` and an empty
-  `shared_files` object. A rule without a declared version or without a rule
-  knowledge document must have no digest. A rule.toml value that the canonical
+  `definition`, the file manifest of REQ-0376 as `files` and the shared
+  files of REQ-0377 as `shared_files`. A rule without a declared version or
+  without a rule knowledge document must have no digest. A rule.toml value that the canonical
   form rejects, such as a float, must leave the rule without a digest and name
   the value in a diagnostic.
 rationale: >-

@@ -58,6 +58,16 @@
       "uniqueItems": true,
       "default": []
     },
+    "shared_paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "maxItems": 64,
+      "default": []
+    },
     "depends_on": {
       "type": "array",
       "items": {

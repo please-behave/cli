@@ -9,8 +9,10 @@ description: >-
   inside the project repository; `@source/<path>` for a path inside the
   cached Git repository root of an imported rule, or inside the project
   repository root for a local rule, but never inside `.please/` or a rule
-  set directory; `@param/<name>` for the value of a declared rule parameter;
-  and `@context` for the absolute path of the run context file.
+  set directory, and, for a rule with a digest, only inside the rule
+  directory or a shared path declared under REQ-0377; `@param/<name>` for the
+  value of a declared rule parameter; and `@context` for the absolute path of the
+  run context file.
 rationale: >-
   Rules, including imported ones, must reach their own files and parameters
   regardless of the working directory and of where the rule is stored.

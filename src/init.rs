@@ -80,6 +80,7 @@ pub fn init(root: &Path) -> Result<usize> {
             enabled,
             blocking: None,
             run_at: vec!["pre-push".into()],
+            shared_paths: vec![],
             parameters: BTreeMap::default(),
             check: Some(crate::config::CheckDefinition {
                 resource: None,
@@ -101,6 +102,7 @@ pub fn init(root: &Path) -> Result<usize> {
         enabled: false,
         blocking: Some(true),
         run_at: vec!["pre-push".into()],
+        shared_paths: vec![],
         parameters: BTreeMap::default(),
         check: None,
         review: Some(crate::config::ReviewDefinition {

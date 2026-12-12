@@ -75,6 +75,7 @@ contracts:
       - REQ-0327
       - REQ-0328
       - REQ-0351
+      - REQ-0377
   - id: CON-0013
     name: Rule Parameters
     document: parameters.md

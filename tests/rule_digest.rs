@@ -1,4 +1,4 @@
-// @verifies REQ-0352 REQ-0353 REQ-0376
+// @verifies REQ-0352 REQ-0353 REQ-0376 REQ-0377
 #[path = "../src/rule_digest/canonical.rs"]
 mod canonical;
 mod support;
@@ -333,5 +333,241 @@ fn unversioned_rules_have_no_digest_and_invalid_knowledge_is_rejected() {
     ] {
         write(root.path(), &format!("{CHECK}/rule.yaml"), invalid);
         assert!(imported(root.path(), CHECK).is_err(), "{invalid}");
+    }
+}
+
+const SHARED_DEFINITION: &str = "id = 'format'\nversion = '1.0'\ndescription = 'Check formatting'\nshared_paths = ['lib', 'tools/helper.sh']\n\n[check]\ncommand = '@rule/check.sh @source/lib/util.sh @source/tools/helper.sh'\ntimeout_seconds = 30\n";
+
+fn write_shared(root: &Path) {
+    write_check(root);
+    write(root, &format!("{CHECK}/rule.toml"), SHARED_DEFINITION);
+    write(root, "lib/util.sh", "util\n");
+    write(root, "lib/deep/more.sh", "more\n");
+    write(root, "tools/helper.sh", "helper\n");
+    write(root, "tools/other.sh", "other\n");
+}
+
+fn expected_shared() -> String {
+    canonical::digest(json!({
+        "source": SOURCE,
+        "path": CHECK,
+        "id": "format",
+        "version": "1.0",
+        "kind": "check",
+        "description": "Check formatting",
+        "knowledge": {"purpose": "Keep formatting consistent."},
+        "definition": {
+            "id": "format",
+            "version": "1.0",
+            "description": "Check formatting",
+            "shared_paths": ["lib", "tools/helper.sh"],
+            "check": {
+                "command": "@rule/check.sh @source/lib/util.sh @source/tools/helper.sh",
+                "timeout_seconds": 30
+            }
+        },
+        "files": {
+            "check.sh": sha256(SCRIPT.as_bytes()),
+            "docs/reference.md": sha256(REFERENCE.as_bytes())
+        },
+        "shared_files": {
+            "lib/deep/more.sh": sha256(b"more\n"),
+            "lib/util.sh": sha256(b"util\n"),
+            "tools/helper.sh": sha256(b"helper\n")
+        }
+    }))
+    .unwrap()
+}
+
+fn shared_with(root: &Path, shared: &str, command: &str) -> anyhow::Result<Option<String>> {
+    write_shared(root);
+    write(
+        root,
+        &format!("{CHECK}/rule.toml"),
+        &SHARED_DEFINITION
+            .replace("['lib', 'tools/helper.sh']", shared)
+            .replace("@source/lib/util.sh @source/tools/helper.sh", command),
+    );
+    imported(root, CHECK)
+}
+
+#[test]
+fn declared_directories_and_files_enter_the_digest() {
+    let root = tempfile::tempdir().unwrap();
+    write_shared(root.path());
+    assert_eq!(
+        imported(root.path(), CHECK).unwrap(),
+        Some(expected_shared())
+    );
+}
+
+#[test]
+fn imported_rules_resolve_declared_paths_in_their_snapshot() {
+    let root = repository();
+    write_shared(root.path());
+    git(root.path(), &["add", "."]);
+    assert_eq!(local(root.path()), Some(expected_shared()));
+    assert_eq!(
+        imported(root.path(), CHECK).unwrap(),
+        Some(expected_shared())
+    );
+}
+
+#[test]
+fn a_change_in_a_declared_path_changes_the_digest_of_every_rule_declaring_it() {
+    let root = tempfile::tempdir().unwrap();
+    write_shared(root.path());
+    let second = ".please/checks/second";
+    write(
+        root.path(),
+        &format!("{second}/rule.toml"),
+        &SHARED_DEFINITION
+            .replace("'format'", "'second'")
+            .replace("'tools/helper.sh'", "'tools/helper.sh', 'tools/other.sh'"),
+    );
+    write(root.path(), &format!("{second}/rule.yaml"), KNOWLEDGE);
+    write(root.path(), &format!("{second}/check.sh"), SCRIPT);
+    let digests = |root: &Path| {
+        (
+            imported(root, CHECK).unwrap(),
+            imported(root, second).unwrap(),
+        )
+    };
+    let original = digests(root.path());
+
+    write(root.path(), "tools/other.sh", "changed\n");
+    let changed = digests(root.path());
+    assert_eq!(changed.0, original.0);
+    assert_ne!(changed.1, original.1);
+
+    for path in ["lib/deep/more.sh", "tools/helper.sh"] {
+        write(root.path(), path, "changed\n");
+        let changed = digests(root.path());
+        assert_ne!(changed.0, original.0, "{path}");
+        assert_ne!(changed.1, original.1, "{path}");
+    }
+
+    write_shared(root.path());
+    write(root.path(), "unrelated.txt", "unrelated\n");
+    assert_eq!(imported(root.path(), CHECK).unwrap(), original.0);
+}
+
+#[test]
+fn adding_or_removing_a_declared_path_changes_the_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let command = "@source/lib/util.sh";
+    let one = shared_with(root.path(), "['lib']", command).unwrap();
+    let two = shared_with(root.path(), "['lib', 'tools/helper.sh']", command).unwrap();
+    assert_ne!(one, two);
+}
+
+#[test]
+fn an_undeclared_source_reference_leaves_the_rule_without_a_digest() {
+    let root = tempfile::tempdir().unwrap();
+    for command in [
+        "@source/tools/other.sh",
+        "@source/libs/util.sh",
+        "@source/lib",
+    ] {
+        let shared = if command.ends_with("lib") {
+            "['lib/deep']"
+        } else {
+            "['lib']"
+        };
+        let error = shared_with(root.path(), shared, command).unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains(&format!("{command:?}")) && message.contains("rule format"),
+            "{message}"
+        );
+        std::fs::remove_dir_all(root.path().join(".please")).unwrap();
+    }
+    shared_with(
+        root.path(),
+        "[]",
+        "@source/.please/checks/format/check.sh @repo/lib/util.sh",
+    )
+    .unwrap();
+}
+
+#[test]
+fn invalid_declarations_leave_the_rule_without_a_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let too_long = format!("['{}']", "a".repeat(257));
+    let too_many = format!(
+        "[{}]",
+        (0..65)
+            .map(|n| format!("'lib/{n}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    for (shared, reason) in [
+        ("['.please/checks/format']", "must not lie inside .please"),
+        ("['.please']", "must not lie inside .please"),
+        ("['lib/../tools']", "without ., .., backslashes"),
+        ("['..']", "without ., .., backslashes"),
+        ("['/etc']", "without ., .., backslashes"),
+        ("['.']", "without ., .., backslashes"),
+        ("['C:/tools']", "without ., .., backslashes"),
+        ("['lib//deep']", "without ., .., backslashes"),
+        ("['missing']", "does not exist or has no tracked files"),
+        (too_long.as_str(), "at most 256 characters"),
+        (too_many.as_str(), "at most 64 paths"),
+    ] {
+        let error = shared_with(root.path(), shared, "@rule/check.sh").unwrap_err();
+        let message = format!("{error:#}");
+        assert!(
+            message.contains(reason) && message.contains("rule format"),
+            "{shared}: {message}"
+        );
+        std::fs::remove_dir_all(root.path().join(".please")).unwrap();
+    }
+
+    write_shared(root.path());
+    write(root.path(), "sets/core/ruleset.toml", "id = 'core'\n");
+    write(root.path(), "sets/core/tool.sh", "tool\n");
+    let error = shared_with(root.path(), "['sets/core']", "@rule/check.sh").unwrap_err();
+    assert!(
+        format!("{error:#}").contains("Rule Set directory"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn untracked_declarations_and_links_leave_a_local_rule_without_a_digest() {
+    let root = repository();
+    write_shared(root.path());
+    git(root.path(), &["add", "."]);
+    write(root.path(), "extra/new.sh", "new\n");
+    write(
+        root.path(),
+        &format!("{CHECK}/rule.toml"),
+        &SHARED_DEFINITION
+            .replace("'lib'", "'extra'")
+            .replace("@source/lib/util.sh", "@source/extra/new.sh"),
+    );
+    git(root.path(), &["add", &format!("{CHECK}/rule.toml")]);
+    let error = from_directory(RuleSource::Local, root.path(), Path::new(CHECK)).unwrap_err();
+    assert!(
+        format!("{error:#}")
+            .contains("shared path \"extra\" does not exist or has no tracked files"),
+        "{error:#}"
+    );
+
+    #[cfg(unix)]
+    {
+        write(
+            root.path(),
+            &format!("{CHECK}/rule.toml"),
+            SHARED_DEFINITION,
+        );
+        std::os::unix::fs::symlink("util.sh", root.path().join("lib/link.sh")).unwrap();
+        git(root.path(), &["add", "."]);
+        for result in [
+            from_directory(RuleSource::Local, root.path(), Path::new(CHECK)),
+            imported(root.path(), CHECK),
+        ] {
+            assert!(format!("{:#}", result.unwrap_err()).contains("lib/link.sh"),);
+        }
     }
 }

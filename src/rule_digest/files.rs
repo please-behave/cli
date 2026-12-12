@@ -1,8 +1,8 @@
 //! The file manifest of a rule directory under ledger:CON-0005 scheme 2.
 use crate::{
-    config,
+    config::{self, RuleDefinition},
     git_snapshot::{self, git},
-    limits::{MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILE_BYTES, MAX_SNAPSHOT_FILES},
+    limits::{CONFIG_DIRECTORY, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILE_BYTES, MAX_SNAPSHOT_FILES},
 };
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
@@ -16,6 +16,7 @@ use std::{
 };
 
 const MAX_PATHS: usize = 4096;
+const MAX_SHARED_PATHS: usize = 64;
 const MAX_PATH_CHARS: usize = 256;
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -51,6 +52,7 @@ impl<'a> Tracked<'a> {
         self,
         root: &Path,
         directory: &str,
+        shared: &[String],
     ) -> Result<Cow<'a, BTreeMap<String, Entry>>> {
         match self {
             Self::Index(Ok(index)) => Ok(Cow::Borrowed(index)),
@@ -63,10 +65,136 @@ impl<'a> Tracked<'a> {
                     directory.to_owned()
                 };
                 walk(root, &start, &mut entries)?;
+                for path in shared {
+                    walk_path(root, path, &mut entries)?;
+                }
                 Ok(Cow::Owned(entries))
             }
         }
     }
+}
+
+/// Validate the shared paths a rule declares and return them. A path is a
+/// file or directory of the source repository, spelled like an `@source/` path.
+pub(crate) fn declared(rule: &RuleDefinition) -> Result<&[String]> {
+    let id = &rule.id;
+    ensure!(
+        rule.shared_paths.len() <= MAX_SHARED_PATHS,
+        "rule {id}: shared_paths declares at most {MAX_SHARED_PATHS} paths"
+    );
+    for path in &rule.shared_paths {
+        ensure!(
+            path.chars().count() <= MAX_PATH_CHARS
+                && !path.contains(['\\', ':', '\0', '\u{fffd}'])
+                && path
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != "." && part != ".."),
+            "rule {id}: shared path {path:?} must be a relative path of at most {MAX_PATH_CHARS} characters with nonempty components separated by /, without ., .., backslashes or drive prefixes"
+        );
+        ensure!(
+            path != CONFIG_DIRECTORY && !path.starts_with(&format!("{CONFIG_DIRECTORY}/")),
+            "rule {id}: shared path {path:?} must not lie inside {CONFIG_DIRECTORY}"
+        );
+    }
+    Ok(&rule.shared_paths)
+}
+
+/// The covered files of a rule: those of its directory and those of its
+/// declared shared paths. Every `@source/` path of the command must lie inside
+/// one of them. `tracked` holds repository-relative paths.
+pub(crate) fn covered(
+    root: &Path,
+    directory: &str,
+    rule: &RuleDefinition,
+    declared: &[String],
+    tracked: &BTreeMap<String, Entry>,
+) -> Result<(BTreeMap<String, String>, BTreeMap<String, String>)> {
+    require_declared_sources(rule, directory, declared)?;
+    let shared = shared(root, &rule.id, directory, declared, tracked)?;
+    Ok((manifest(root, directory, tracked)?, shared))
+}
+
+fn inside(path: &str, parent: &str) -> bool {
+    parent == "."
+        || path == parent
+        || path
+            .strip_prefix(parent)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn require_declared_sources(
+    rule: &RuleDefinition,
+    directory: &str,
+    declared: &[String],
+) -> Result<()> {
+    let Some(check) = &rule.check else {
+        return Ok(());
+    };
+    for (argument, path) in check.command.source_references() {
+        ensure!(
+            inside(path, directory) || declared.iter().any(|shared| inside(path, shared)),
+            "rule {}: check.command argument {argument:?} lies outside the rule directory and the declared shared_paths",
+            rule.id
+        );
+    }
+    Ok(())
+}
+
+fn shared(
+    root: &Path,
+    id: &str,
+    directory: &str,
+    declared: &[String],
+    tracked: &BTreeMap<String, Entry>,
+) -> Result<BTreeMap<String, String>> {
+    let mut files = BTreeMap::new();
+    let mut total = 0;
+    for shared in declared {
+        let ancestors = shared.match_indices('/').map(|(end, _)| &shared[..end]);
+        ensure!(
+            !ancestors
+                .chain([shared.as_str()])
+                .any(|part| tracked.contains_key(&format!("{part}/ruleset.toml"))),
+            "rule {id}: shared path {shared:?} must not lie inside a Rule Set directory"
+        );
+        let under: Vec<(&String, Entry)> = tracked
+            .iter()
+            .filter(|(path, _)| inside(path, shared))
+            .map(|(path, entry)| (path, *entry))
+            .collect();
+        ensure!(
+            !under.is_empty(),
+            "rule {id}: shared path {shared:?} does not exist or has no tracked files"
+        );
+        for (path, entry) in under {
+            if inside(path, directory) {
+                continue;
+            }
+            ensure!(
+                entry == Entry::File,
+                "rule {id}: {path} is not a regular file, which makes the rule ineligible for a digest"
+            );
+            ensure!(
+                path.chars().count() <= MAX_PATH_CHARS && !path.contains(['\\', '\0', '\u{fffd}']),
+                "{path}: covered file paths must be UTF-8 without backslashes and at most {MAX_PATH_CHARS} characters"
+            );
+            if files.contains_key(path) {
+                continue;
+            }
+            ensure!(
+                files.len() < MAX_PATHS,
+                "rule {id}: shared paths cover at most {MAX_PATHS} files"
+            );
+            let content = read(root, path)?;
+            total += content.len() as u64;
+            ensure!(
+                total <= MAX_SNAPSHOT_BYTES,
+                "rule {id}: the shared files exceed {MAX_SNAPSHOT_BYTES} bytes"
+            );
+            files.insert(path.clone(), hash(&content));
+        }
+    }
+    Ok(files)
 }
 
 /// Map each covered file, relative to the rule directory, to the hash of its
@@ -185,6 +313,24 @@ pub(crate) fn index(root: &Path) -> Result<BTreeMap<String, Entry>> {
         );
     }
     Ok(entries)
+}
+
+fn walk_path(root: &Path, path: &str, entries: &mut BTreeMap<String, Entry>) -> Result<()> {
+    match root.join(path).symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => walk(root, path, entries),
+        Ok(metadata) => {
+            let entry = if metadata.file_type().is_symlink() {
+                Entry::Link
+            } else if metadata.is_file() {
+                Entry::File
+            } else {
+                Entry::Other
+            };
+            entries.insert(path.to_owned(), entry);
+            Ok(())
+        }
+        Err(_) => Ok(()),
+    }
 }
 
 fn walk(root: &Path, directory: &str, entries: &mut BTreeMap<String, Entry>) -> Result<()> {

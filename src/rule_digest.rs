@@ -160,6 +160,7 @@ struct DigestInput<'a> {
 pub(crate) struct Covered {
     pub definition: Value,
     pub files: BTreeMap<String, String>,
+    pub shared_files: BTreeMap<String, String>,
     pub knowledge: Value,
 }
 
@@ -247,8 +248,9 @@ fn digest_definition(
         &definition_path,
     )?;
     let portable = portable_path(directory)?;
-    let tracked = tracked.list(root, &portable)?;
-    let files = files::manifest(root, &portable, &tracked)?;
+    let declared = files::declared(rule)?;
+    let tracked = tracked.list(root, &portable, declared)?;
+    let (files, shared_files) = files::covered(root, &portable, rule, declared, &tracked)?;
     let document = rule_document(
         root,
         directory,
@@ -258,6 +260,7 @@ fn digest_definition(
         Covered {
             definition,
             files,
+            shared_files,
             knowledge: Value::Object(knowledge),
         },
         |prompt| {
@@ -366,7 +369,7 @@ pub(crate) fn rule_document(
         knowledge: covered.knowledge,
         definition: covered.definition,
         files: covered.files,
-        shared_files: BTreeMap::new(),
+        shared_files: covered.shared_files,
     })?)
 }
 
