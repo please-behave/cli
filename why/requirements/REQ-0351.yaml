@@ -11,4 +11,4 @@ rationale: >-
   Rule owners can communicate the significance of a change while existing
   unversioned rules remain valid.
 decisions:
-  - why:DEC-0011
+  - why:DEC-0039

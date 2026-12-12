@@ -505,7 +505,7 @@ fn declared_version<'a>(
                 .filter(|version| valid_rule_version(version))
                 .with_context(|| {
                     format!(
-                        "{}: {kind} {id:?}: version must be a string in A.B form with no leading zeros and at most {MAX_RULE_VERSION_CHARS} characters",
+                        "{}: {kind} {id:?}: version must be a string in A.B or A.B.C form with no leading zeros and at most {MAX_RULE_VERSION_CHARS} characters",
                         path.display()
                     )
                 })
@@ -514,12 +514,27 @@ fn declared_version<'a>(
 }
 
 pub(crate) fn valid_rule_version(version: &str) -> bool {
+    let mut parts = version.split('.');
     version.len() <= MAX_RULE_VERSION_CHARS
-        && version.split_once('.').is_some_and(|(major, minor)| {
-            [major, minor].into_iter().all(|part| {
-                !part.is_empty()
-                    && (part == "0" || !part.starts_with('0'))
-                    && part.bytes().all(|digit| digit.is_ascii_digit())
-            })
+        && (2..=3).contains(&parts.clone().count())
+        && parts.all(|part| {
+            !part.is_empty()
+                && (part == "0" || !part.starts_with('0'))
+                && part.bytes().all(|digit| digit.is_ascii_digit())
         })
+}
+
+pub(crate) fn compare_rule_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    fn numeric_parts(version: &str) -> [(usize, &str); 3] {
+        let mut parts = version.splitn(3, '.');
+        [
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or("0"),
+        ]
+        .map(|part| (part.len(), part))
+    }
+
+    // Length and digit order compare components larger than a machine integer.
+    numeric_parts(left).cmp(&numeric_parts(right))
 }

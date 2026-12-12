@@ -1871,7 +1871,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
     assert_eq!(
         document,
         json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "repository": "fixture.example/owner/repo",
             "commit": report.snapshot.head,
             "execution_points": ["check"],
@@ -1921,7 +1921,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
         assert_eq!(
             document,
             json!({
-                "schema_version": 1,
+                "schema_version": 2,
                 "repository": "fixture.example/owner/repo",
                 "commit": report.snapshot.head,
                 "execution_points": ["check"],
@@ -1948,7 +1948,7 @@ fn imported_remote() -> (TempDir, String) {
         remote.path(),
         "sets/core/ruleset.toml",
         &format!(
-            "id = 'core'\nversion = '3.4'\ndescription = 'Fixture'\nrules = ['{DIRECTORY}']\nrun_at = ['validate']\n"
+            "id = 'core'\nversion = '3.4.5'\ndescription = 'Fixture'\nrules = ['{DIRECTORY}']\nrun_at = ['validate']\n"
         ),
     );
     support::write(
@@ -2142,7 +2142,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
                 "source": "rules.example.invalid/Owner/Rules",
                 "path": "sets/core",
                 "id": "core",
-                "version": "3.4",
+                "version": "3.4.5",
                 "execution_points": ["verify"],
             },
         ])

@@ -45,11 +45,13 @@ nonblank and contain no NUL.
 
 ## Rule version
 
-The rule owner may declare `version` as a TOML string of at most 64 characters
-in `A.B` form. Each component is a non-negative decimal integer written with
-ASCII digits and no leading zeros, except for zero itself. Versions compare
-numerically by A, then by B. A signals a fundamental change and B any other
-change, as defined by [the owner-assigned rule version decision](https://github.com/please-behave/why/blob/main/why/decisions/DEC-0011.yaml).
+The owner may declare `version` as a TOML string in `A.B` or `A.B.C` form.
+Each part uses ASCII digits without leading zeros, except for zero itself.
+The `version` constraint in [rule.schema.json](rule.schema.json) applies to
+rules and Rule Sets. Versions compare numerically by part, with a
+missing third part counting as zero. See
+[why:DEC-0039](https://github.com/please-behave/why/blob/main/why/decisions/DEC-0039.yaml)
+for the meaning of each part.
 
 The loader retains the value for both checks and reviews, including imported
 rules. An omitted field means the rule is unversioned. An invalid value is a

@@ -202,7 +202,7 @@ fn json_plan_errors_use_current_schema_and_blocking_reasons() {
         assert_eq!(output.status.code(), Some(code));
         let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         support::assert_plan_contract(&document);
-        assert_eq!(document["plan_schema_version"], 1);
+        assert_eq!(document["plan_schema_version"], 2);
         assert_eq!(
             document["status"],
             if code == 0 { "planned" } else { "blocked" }
@@ -327,17 +327,11 @@ context = [{path = "evidence.md"}]
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../why/contracts/plan/plan.schema.json")).unwrap();
     let validator = jsonschema::validator_for(&schema).unwrap();
-    {
-        let mut compatible = plan.clone();
-        compatible["plan_schema_version"] = serde_json::json!(1);
-        support::assert_plan_contract(&compatible);
-        // The named adapter and disabled metadata remain readable by the existing consumer.
-        serde_json::from_value::<please::planner::Plan>(compatible).unwrap();
-    }
+    serde_json::from_value::<please::planner::Plan>(plan.clone()).unwrap();
     for (pointer, value) in [
         ("/plan_schema_version", serde_json::json!(0)),
-        ("/plan_schema_version", serde_json::json!(2)),
-        ("/plan_schema_version", serde_json::json!("1")),
+        ("/plan_schema_version", serde_json::json!(1)),
+        ("/plan_schema_version", serde_json::json!("2")),
         ("/status", serde_json::json!("unknown")),
         (
             "/blocking_reasons",
@@ -361,8 +355,8 @@ context = [{path = "evidence.md"}]
     for version in [
         serde_json::json!(true),
         serde_json::json!(-1),
-        serde_json::json!(2),
-        serde_json::json!("0"),
+        serde_json::json!(3),
+        serde_json::json!("2"),
         serde_json::Value::Null,
     ] {
         let mut invalid = plan.clone();
@@ -379,9 +373,9 @@ context = [{path = "evidence.md"}]
         "incomplete prepared plan became diagnostic"
     );
     for malformed in [
-        serde_json::json!({"plan_schema_version":1,"status":"blocked","blocking_reasons":[]}),
-        serde_json::json!({"plan_schema_version":1,"status":"blocked","blocking_reasons":[" "]}),
-        serde_json::json!({"plan_schema_version":1,"status":"planned","blocking_reasons":[]}),
+        serde_json::json!({"plan_schema_version":2,"status":"blocked","blocking_reasons":[]}),
+        serde_json::json!({"plan_schema_version":2,"status":"blocked","blocking_reasons":[" "]}),
+        serde_json::json!({"plan_schema_version":2,"status":"planned","blocking_reasons":[]}),
     ] {
         assert!(!validator.is_valid(&malformed));
     }
@@ -392,7 +386,7 @@ fn human_plan_uses_english_and_preserves_layout_and_values() {
     // @verifies REQ-0155: rendered plans show ordered selection, omissions, required rules, input, adapters and context bounds.
     // Fixed metadata exercises optional display sections without invoking rules or adapters.
     let mut plan: please::planner::Plan = serde_json::from_value(serde_json::json!({
-        "plan_schema_version": 1,
+        "plan_schema_version": 2,
         "plan_id": "plan-123",
         "status": "planned",
         "blocking_reasons": [],
@@ -782,14 +776,14 @@ fn report_schema_rejects_malformed_snapshot_results_and_embedded_plan() {
     support::assert_report_contract(&document);
     let validator = support::report_contract_validator();
     for (pointer, value) in [
-        ("/schema_version", serde_json::json!(2)),
+        ("/schema_version", serde_json::json!(1)),
         ("/schema_version", serde_json::json!("0")),
         ("/overall", serde_json::json!("NOT_RUN")),
         ("/snapshot/complete", serde_json::json!("true")),
         ("/snapshot/files", serde_json::json!([])),
         ("/results/0/status", serde_json::json!("unknown")),
         ("/results/0/duration_ms", serde_json::json!(-1)),
-        ("/plan/plan_schema_version", serde_json::json!(2)),
+        ("/plan/plan_schema_version", serde_json::json!(1)),
     ] {
         let mut invalid = document.clone();
         *invalid.pointer_mut(pointer).unwrap() = value;
@@ -798,8 +792,8 @@ fn report_schema_rejects_malformed_snapshot_results_and_embedded_plan() {
     for version in [
         serde_json::json!(true),
         serde_json::json!(-1),
-        serde_json::json!(2),
-        serde_json::json!("0"),
+        serde_json::json!(3),
+        serde_json::json!("2"),
         serde_json::Value::Null,
     ] {
         let mut invalid = document.clone();
@@ -813,7 +807,7 @@ fn report_schema_rejects_malformed_snapshot_results_and_embedded_plan() {
     invalid["snapshot"]["unexpected"] = serde_json::json!(true);
     assert!(!validator.is_valid(&invalid));
     let mut invalid = document.clone();
-    invalid["plan"] = serde_json::json!({"plan_schema_version":1,"status":"blocked","blocking_reasons":["unavailable"]});
+    invalid["plan"] = serde_json::json!({"plan_schema_version":2,"status":"blocked","blocking_reasons":["unavailable"]});
     assert!(
         !validator.is_valid(&invalid),
         "diagnostic preview is not a saved prepared plan"
@@ -1158,22 +1152,23 @@ fn no_report_corrupt_report_schema_and_no_color() {
     let r = please::verify(d.path(), &Never).unwrap();
     let mut value = serde_json::to_value(r).unwrap();
     // @verifies REQ-0332: the new report and its embedded plan carry the versions that their APIs declare.
-    assert_eq!(value["schema_version"], 1);
-    assert_eq!(value["plan"]["plan_schema_version"], 1);
+    assert_eq!(value["schema_version"], 2);
+    assert_eq!(value["plan"]["plan_schema_version"], 2);
     // @verifies REQ-0331: the declared versions use the full report validation, without rewriting stored data.
     fs::write(path(d.path(), "reports/2.json"), value.to_string()).unwrap();
     support::assert_report_contract(&value);
     let saved = report::read(d.path()).unwrap();
-    assert_eq!(saved.schema_version, 1);
-    assert_eq!(saved.plan.plan_schema_version, 1);
+    assert_eq!(saved.schema_version, 2);
+    assert_eq!(saved.plan.plan_schema_version, 2);
     for field in ["schema_version", "plan_schema_version"] {
         for version in [
             serde_json::json!(true),
             serde_json::json!(-1),
             serde_json::json!(0),
-            serde_json::json!(2),
-            serde_json::json!(1.0),
-            serde_json::json!("1"),
+            serde_json::json!(1),
+            serde_json::json!(3),
+            serde_json::json!(2.0),
+            serde_json::json!("2"),
             serde_json::Value::Null,
         ] {
             let mut invalid = value.clone();

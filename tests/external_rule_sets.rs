@@ -233,7 +233,7 @@ fn imported_rule_set_name_is_validated_and_preserved() {
     for (field, name) in [
         ("", None),
         (
-            "name = 'Repository checks'\nversion = '2.3'\n",
+            "name = 'Repository checks'\nversion = '2.3.4'\n",
             Some("Repository checks"),
         ),
     ] {
@@ -246,7 +246,7 @@ fn imported_rule_set_name_is_validated_and_preserved() {
         assert_eq!(set.name.as_deref(), name);
         assert_eq!(
             set.version.as_ref().and_then(toml::Value::as_str),
-            name.map(|_| "2.3")
+            name.map(|_| "2.3.4")
         );
         assert!(set.id.ends_with(":quality"));
         let plan = planner::build(&project, Some("check"), false).unwrap().plan;
@@ -263,19 +263,30 @@ fn imported_rule_set_name_is_validated_and_preserved() {
     commit(&f.remote);
     let error = f.load(true).unwrap_err();
     assert!(format!("{error:#}").contains(&format!("{path}: name must contain 1..=80 characters")));
-    write(&f.remote, path, &format!("{definition}version = '2'\n"));
-    commit(&f.remote);
-    let error = f.load(true).unwrap_err();
-    assert!(format!("{error:#}").contains(&format!("{path}: Rule Set \"quality\": version")));
+    for version in ["2", "2.3.04", "2.3.4.5"] {
+        write(
+            &f.remote,
+            path,
+            &format!("{definition}version = '{version}'\n"),
+        );
+        commit(&f.remote);
+        let error = format!("{:#}", f.load(true).unwrap_err());
+        assert!(error.contains(&format!("{path}: Rule Set \"quality\": version")));
+        assert!(error.contains("A.B or A.B.C"));
+    }
 }
 
 #[test]
 fn imported_rule_versions_come_from_the_source_definitions() {
-    // @verifies REQ-0351: a resolved import preserves source versions in both rule kinds.
+    // @verifies REQ-0351, REQ-0354: a resolved import preserves source versions through planning and reporting.
     let f = Fixture::new();
     let check_path = "repository/checks/required-files/rule.toml";
     let check = fs::read_to_string(f.remote.join(check_path)).unwrap();
-    write(&f.remote, check_path, &format!("version = '1.10'\n{check}"));
+    write(
+        &f.remote,
+        check_path,
+        &format!("version = '1.10.3'\n{check}"),
+    );
     write(
         &f.remote,
         "repository/reviews/advisory/rule.toml",
@@ -306,7 +317,10 @@ fn imported_rule_versions_come_from_the_source_definitions() {
                 .version
                 .as_deref()
         };
-        assert_eq!(check_version(":repository:1:required-files"), Some("1.10"));
+        assert_eq!(
+            check_version(":repository:1:required-files"),
+            Some("1.10.3")
+        );
         assert_eq!(check_version(":software:1:required-files"), None);
         let review = project
             .reviews
@@ -316,13 +330,52 @@ fn imported_rule_versions_come_from_the_source_definitions() {
         assert_eq!(review.version.as_deref(), Some("0.3"));
     }
 
-    write(&f.remote, check_path, &format!("version = 1.10\n{check}"));
-    let invalid = commit(&f.remote);
-    f.imports(&[("repository", &invalid)]);
-    let error = format!("{:#}", f.load(true).unwrap_err());
-    assert!(error.contains(check_path), "{error}");
-    assert!(error.contains("rule \"required-files\""), "{error}");
-    assert!(error.contains("version must be a string"), "{error}");
+    let project = f.load(false).unwrap();
+    let plan = planner::build(&project, Some("check"), false).unwrap().plan;
+    let scheduled = plan
+        .scheduled
+        .iter()
+        .find(|rule| rule.id.ends_with(":repository:1:required-files"))
+        .unwrap();
+    let metadata = scheduled.rule_metadata.as_ref().unwrap();
+    assert_eq!(metadata.version.as_deref(), Some("1.10.3"));
+    support::assert_plan_contract(&serde_json::to_value(&plan).unwrap());
+    please::verify_project_at(
+        project,
+        &Never,
+        please::VerificationMode::AllRules,
+        Some("check"),
+        &mut |_| {},
+    )
+    .unwrap();
+    let saved = please::report::read(&f.root).unwrap();
+    let result = saved
+        .results
+        .iter()
+        .find(|result| result.id == scheduled.id)
+        .unwrap();
+    assert_eq!(
+        result.rule_metadata.as_ref().unwrap().version.as_deref(),
+        Some("1.10.3")
+    );
+    support::assert_report_contract(&serde_json::to_value(saved).unwrap());
+
+    for invalid in ["1.10", "'1'", "'1.10.03'", "'1.10.3.4'"] {
+        write(
+            &f.remote,
+            check_path,
+            &format!("version = {invalid}\n{check}"),
+        );
+        let invalid = commit(&f.remote);
+        f.imports(&[("repository", &invalid)]);
+        let error = format!("{:#}", f.load(true).unwrap_err());
+        assert!(error.contains(check_path), "{error}");
+        assert!(error.contains("rule \"required-files\""), "{error}");
+        assert!(
+            error.contains("version must be a string in A.B or A.B.C form"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -1189,7 +1242,7 @@ fn cli_refresh_cached_plan_and_offline_hook_keep_existing_lifecycle() {
     let plan = cli(&f, &["run", "--at", "pre-commit", "--plan", "--json"]);
     assert_eq!(plan.status.code(), Some(2));
     let diagnostic: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
-    assert_eq!(diagnostic["plan_schema_version"], 1);
+    assert_eq!(diagnostic["plan_schema_version"], 2);
     assert_eq!(diagnostic["status"], "blocked");
     assert_ne!(
         diagnostic["blocking_reasons"].as_array().unwrap(),

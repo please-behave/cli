@@ -3,6 +3,7 @@ use crate::config::{ExecutionPoints, RuleSet};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
 };
@@ -32,13 +33,35 @@ pub struct EffectiveConfig {
     pub diagnostics: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSetIdentity {
     pub source: String,
     pub path: String,
     pub id: String,
     pub version: String,
+}
+
+impl PartialEq for RuleSetIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RuleSetIdentity {}
+
+impl PartialOrd for RuleSetIdentity {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for RuleSetIdentity {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (&self.source, &self.path, &self.id)
+            .cmp(&(&other.source, &other.path, &other.id))
+            .then_with(|| crate::discovery::compare_rule_versions(&self.version, &other.version))
+    }
 }
 
 impl RuleSetIdentity {

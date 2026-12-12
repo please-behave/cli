@@ -24,7 +24,7 @@ pub enum RuleSource<'a> {
 }
 
 /// Portable metadata captured from a rule directory before import qualification.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -36,6 +36,22 @@ pub struct RuleMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
 }
+
+impl PartialEq for RuleMetadata {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.path == other.path
+            && self.id == other.id
+            && self.digest == other.digest
+            && match (self.version.as_deref(), other.version.as_deref()) {
+                (Some(left), Some(right)) => discovery::compare_rule_versions(left, right).is_eq(),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Eq for RuleMetadata {}
 
 impl RuleMetadata {
     pub(crate) fn from_definition(

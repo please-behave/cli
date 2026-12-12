@@ -355,8 +355,8 @@ fn rule_version_contract_matches_local_loading() {
     let root = project();
     let validator = support::rule_contract_validator();
     let path = ".please/checks/source-directory/rule.toml";
-    let max_length = format!("'{}.0'", "9".repeat(62));
-    let too_long = format!("'{}.0'", "9".repeat(63));
+    let max_length = format!("'{}.0.0'", "9".repeat(60));
+    let too_long = format!("'{}.0.0'", "9".repeat(61));
     for (literal, valid) in [
         (None, true),
         (Some("'1.0'"), true),
@@ -364,9 +364,12 @@ fn rule_version_contract_matches_local_loading() {
         (Some("'0.3'"), true),
         (Some(&max_length), true),
         (Some("'1'"), false),
-        (Some("'1.0.0'"), false),
+        (Some("'1.0.0'"), true),
+        (Some("'1.2.3.4'"), false),
         (Some("'01.1'"), false),
         (Some("'1.01'"), false),
+        (Some("'1.2.03'"), false),
+        (Some("'1.2.'"), false),
         (Some("1.10"), false),
         (Some("''"), false),
         (Some(r#""1.0\n""#), false),

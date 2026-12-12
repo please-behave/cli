@@ -127,7 +127,7 @@ fn fixed_discovery_and_defaults() {
     assert!(p.checks[0].enabled);
     assert_eq!(p.checks[0].timeout_seconds, 30);
     let plan = planner::build(&p, Some("check"), false).unwrap().plan;
-    assert_eq!(plan.plan_schema_version, 1);
+    assert_eq!(plan.plan_schema_version, 2);
     assert_eq!(plan.scheduled.len(), 1);
     assert!(plan.scheduled[0].blocking);
     write(
@@ -399,7 +399,7 @@ fn blocking_failures_errors_and_disabled_rules() {
         assert_eq!(result.overall, expected, "{implementation} {script}");
         assert_eq!(result.results[0].status, expected);
         let saved = report::read(d.path()).unwrap();
-        assert_eq!(saved.schema_version, 1);
+        assert_eq!(saved.schema_version, 2);
         assert!(saved.results[0].blocking);
     }
     let d = project();
@@ -1731,14 +1731,93 @@ fn local_rule_set_name_is_display_only() {
             Some("1.2")
         )
     );
-    for invalid in ["1.2", "'01.2'", "'1.2.3'"] {
+    for invalid in ["1.2", "'1'", "'01.2'", "'1.2.03'", "'1.2.3.4'"] {
         write(
             root.path(),
             path,
             &format!("{definition}version = {invalid}\n"),
         );
-        assert!(error(root.path()).contains(&format!("{path}: Rule Set \"shared\": version")));
+        let error = error(root.path());
+        assert!(error.contains(&format!("{path}: Rule Set \"shared\": version")));
+        assert!(error.contains("A.B or A.B.C"));
     }
+}
+
+#[test]
+// @verifies REQ-0351, REQ-0354, REQ-0362, REQ-0363: plans and saved reports retain declared versions.
+fn local_rule_and_set_versions_survive_plan_and_report() {
+    let root = project();
+    git(
+        root.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/owner/project.git",
+        ],
+    );
+    check(
+        root.path(),
+        "versioned",
+        "version = '1.2.0'",
+        "command = 'git --version'",
+        "",
+    );
+    write(
+        root.path(),
+        ".please/rule-sets/versioned.toml",
+        "id = 'versioned'\nversion = '2.3.4'\ndescription = 'Fixture'\nrun_at = ['check']\nrules = ['versioned']\n",
+    );
+    let project = config::load(root.path()).unwrap();
+    let plan = planner::build(&project, Some("check"), false).unwrap().plan;
+    let plan = serde_json::to_value(plan).unwrap();
+    support::assert_plan_contract(&plan);
+    assert_eq!(plan["bound_rule_sets"][0]["version"], "2.3.4");
+    assert_eq!(plan["scheduled"][0]["rule_metadata"]["version"], "1.2.0");
+
+    please::verify_project_at(
+        project,
+        &Never,
+        please::VerificationMode::AllRules,
+        Some("check"),
+        &mut |_| {},
+    )
+    .unwrap();
+    let saved = report::read(root.path()).unwrap();
+    let mut document = serde_json::to_value(&saved).unwrap();
+    support::assert_report_contract(&document);
+    assert_eq!(document["plan"]["bound_rule_sets"], plan["bound_rule_sets"]);
+    assert_eq!(
+        document["results"][0]["rule_metadata"],
+        plan["scheduled"][0]["rule_metadata"]
+    );
+
+    let mut sets = saved.plan.bound_rule_sets;
+    let version = |version: &str| please::rules::RuleSetIdentity {
+        version: version.to_owned(),
+        ..sets[0].clone()
+    };
+    assert_eq!(version("2.3"), version("2.3.0"));
+    assert!(version("2.3.9") < version("2.3.10"));
+    assert!(version("2.3.10") < version(&format!("2.3.{}", "9".repeat(60))));
+
+    let path = root.path().join(".please/reports/1.json");
+    document["results"][0]["rule_metadata"]["version"] = serde_json::json!("1.2");
+    fs::write(&path, document.to_string()).unwrap();
+    report::read(root.path()).unwrap();
+    document["results"][0]["rule_metadata"]["version"] = serde_json::json!("1.2.1");
+    fs::write(&path, document.to_string()).unwrap();
+    let error = report::read(root.path()).unwrap_err();
+    assert!(format!("{error:#}").contains("inconsistent report rule metadata"));
+
+    document["results"][0]["rule_metadata"]["version"] = serde_json::json!("1.2.0");
+    sets.push(sets[0].clone());
+    sets[0].version = "2.3".to_owned();
+    sets[1].version = "2.3.0".to_owned();
+    document["plan"]["bound_rule_sets"] = serde_json::to_value(sets).unwrap();
+    fs::write(path, document.to_string()).unwrap();
+    let error = report::read(root.path()).unwrap_err();
+    assert!(format!("{error:#}").contains("duplicate report Rule Set binding"));
 }
 
 #[test]

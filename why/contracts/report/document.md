@@ -149,6 +149,8 @@ otherwise valid verdict.
 Readers reject corrupt, unsupported, internally inconsistent and foreign reports.
 Structural schema validation does not replace cross-field, plan/result, dependency
 and repository checks. A rejected report is an error, never valid evidence.
+When checking a result against its scheduled rule, the reader compares their
+[versions numerically](../configuration/rule.md#rule-version).
 `status` performs no Rule execution and shows the report with the highest number,
 or the one selected with `--report <number>`, naming its number. It evaluates
 [freshness](snapshot.md) of the shown report against that report's saved input.

@@ -148,7 +148,7 @@
         "version": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))?(?![\\s\\S])"
         },
         "digest": {
           "type": "string",
@@ -416,7 +416,7 @@
       "properties": {
         "plan_schema_version": {
           "type": "integer",
-          "enum": [1]
+          "enum": [2]
         },
         "status": {
           "const": "blocked"
@@ -452,7 +452,7 @@
       "properties": {
         "plan_schema_version": {
           "type": "integer",
-          "enum": [1]
+          "enum": [2]
         },
         "plan_id": {
           "type": "string",
@@ -492,7 +492,7 @@
               "source": { "type": "string", "minLength": 1 },
               "path": { "type": "string", "minLength": 1 },
               "id": { "type": "string", "minLength": 1 },
-              "version": { "type": "string", "maxLength": 64, "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])" }
+              "version": { "type": "string", "maxLength": 64, "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))?(?![\\s\\S])" }
             }
           }
         },

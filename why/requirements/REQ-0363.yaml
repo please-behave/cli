@@ -14,3 +14,4 @@ rationale: >-
 decisions:
   - why:DEC-0016
   - why:DEC-0018
+  - why:DEC-0039

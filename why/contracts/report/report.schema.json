@@ -19,7 +19,7 @@
   "properties": {
     "schema_version": {
       "type": "integer",
-      "enum": [1]
+      "enum": [2]
     },
     "timestamp": {
       "type": "string",
