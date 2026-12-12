@@ -7,6 +7,9 @@ description: >-
   only the metadata covered by the canonical rule digest. Missing versions,
   missing knowledge documents or rule files that differ from the commit must
   fail with the affected rule identified before any batch is sent.
+  Both register modes must validate rule knowledge against the rule knowledge
+  schema and report an invalid document with exit status 1, its path, the rule
+  ID, the failing field and the reason.
 rationale: >-
   Registration provenance ties the displayed rule version to committed source material.
 decisions:

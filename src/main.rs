@@ -366,11 +366,33 @@ fn execute(cli: Cli) -> Result<i32> {
             );
             Ok(0)
         }
-        Words::Register { gateway_url } => {
-            please::register::send(&root, &gateway_url, |message| {
+        Words::Register {
+            gateway_url,
+            dry_run,
+        } => {
+            let show = |message: &str| {
                 println!("{}", terminal::clean(message));
-            })?;
-            Ok(0)
+            };
+            let result = if dry_run {
+                please::register::dry_run(&root, show)
+            } else {
+                please::register::send(&root, &gateway_url.context("missing gateway URL")?, show)
+            };
+            match result {
+                Ok(()) => Ok(0),
+                Err(error) if error.is::<please::register::InvalidKnowledge>() => {
+                    eprintln!(
+                        "{}",
+                        terminal::paint(
+                            &terminal::clean(&format!("Please Behave: FAIL: {error:#}")),
+                            Tone::Warning,
+                            terminal::error_color(cli.no_color)
+                        )
+                    );
+                    Ok(1)
+                }
+                Err(error) => Err(error),
+            }
         }
         Words::Record {
             fact:

@@ -3,10 +3,12 @@ name: Rule Version Registration Is Explicit
 area: reporting
 description: >-
   Please must register rule versions only through the explicit register command.
-  It must require a gateway origin for every invocation, use the configured
-  gateway authentication method and honor
-  the publish.repository override. It must never follow redirects or expose
-  credentials or URL details beyond the origin in diagnostics.
+  Delivery must require a gateway origin and authenticate with GitHub OIDC.
+  The register command must also offer a dry run that prepares the same
+  registration documents without a gateway origin, authentication or delivery.
+  Both modes must honor the publish.repository override. Delivery must never
+  follow redirects or expose credentials or URL details beyond the origin in
+  diagnostics.
 rationale: >-
   Rule owners control when they submit source metadata and where they send it.
 decisions:

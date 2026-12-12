@@ -6,15 +6,20 @@ owner invokes it from CI. It has no execution point or Git hook and runs indepen
 of verification and attestation publication (why:DEC-0012).
 
 The command shares the [delivery settings and HTTP origin rules](../report/document.md#publishing-evidence)
-of `please publish`. The origin is required on every invocation. `[publish]` can
+of `please publish`. Delivery requires a gateway origin. `[publish]` can
 override the repository identity derived from the network Git origin.
-Registration uses GitHub OIDC and requires `id-token: write`. The identity used for
+Delivery uses GitHub OIDC and requires `id-token: write`. The identity used for
 registration must be a normalized Git host and path that the gateway accepts.
 Redirects are disabled. Errors omit credentials, response bodies and URL details
 beyond the origin.
 The CLI uses the lowercase repository identity as the source
 for each rule and set before computing any rule digest. The gateway requires the source to match
 the workflow's repository.
+
+`please register --dry-run` prepares and validates the same registration
+documents as delivery, including the target batch. It requires no gateway URL
+or OIDC token and sends no requests. It exits with status 0 when preparation
+succeeds.
 
 A rule directory contains `rule.toml`. Discovery uses the current commit,
 the index and nonignored untracked paths. It includes disabled rules and rules
@@ -30,6 +35,12 @@ rule directories. Missing versions, missing `rule.yaml`, unreadable inputs or
 changes within the rule directories fail the entire preparation. Unrelated
 working changes do not prevent registration.
 
+Both modes validate each parsed knowledge document against its
+[rule or Rule Set knowledge schema](../rule-knowledge/README.md) before any
+delivery. An invalid document exits with status 1 and reports the file path,
+rule or set ID, field and reason. Field locations use JSON Pointers, with
+`<root>` for whole-document errors.
+
 The command sends the commit and all prepared rules once, in repository-relative
 directory order, using the [gateway registration contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/rule-registration.md).
 The batch must fit the gateway's request limits. The rule payload is the input
@@ -44,9 +55,9 @@ returned digest with the canonical digest of the exact submitted rule. A
 conflict reports that content changed without a new version, and the original
 registration remains stored. Other outcomes retain their independent meaning.
 The exit status is 0 when every outcome succeeds and 2 for a conflict, digest
-mismatch, invalid receipt, gateway rejection, transport failure or invalid local
-input. Gateway rejections and transport failures have distinct diagnostics that end
-with the [diagnostic suffix](record.md#diagnostic-suffix).
+mismatch, invalid receipt, gateway rejection, transport failure or other invalid
+local input. Gateway rejections and transport failures have distinct diagnostics
+that end with the [diagnostic suffix](record.md#diagnostic-suffix).
 
 ## Rule Sets
 

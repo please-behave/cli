@@ -10,6 +10,9 @@ description: >-
   execution points in the set and, for a rule with file-change triggers, the
   trigger flag.
   Invalid local inputs must fail before any batch is sent.
+  Both register modes must validate Rule Set knowledge against the Rule Set
+  knowledge schema and report an invalid document with exit status 1, its path,
+  the set ID, the failing field and the reason.
 rationale: >-
   Registered membership describes a reproducible set version from its owner's repository.
 decisions:

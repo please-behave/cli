@@ -101,7 +101,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
     support::write(
         &root,
         &format!("{RULE_PATH}/rule.yaml"),
-        "purpose: Fixture\n",
+        "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixture value\nplacement: Fixture placement\nconditions:\n  - statement: Fixture condition\n    rationale: Fixture rationale\n",
     );
 
     for (remote, override_identity, api_key_identity) in [
@@ -148,7 +148,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             Ok(ureq::http::HeaderValue::from_str(&format!("Bearer {TOKEN}")).unwrap())
         };
         let registration = exchange("/v1/rule-registrations", 200, |url| {
-            register::send_with_authorization(&root, url, |_| {}, authorize)
+            register::send_with_authorization(&root, Some(url), |_| {}, authorize)
         });
         let attestation = exchange("/v1/attestations", 201, |url| {
             publish::send_with_authorization(&root, url, None, None, authorize)

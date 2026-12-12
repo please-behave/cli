@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::Map;
+use serde_json::Value;
 use std::{
     io::ErrorKind,
     path::{Component, Path},
@@ -107,7 +107,7 @@ struct DigestInput<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<&'a str>,
     description: &'a str,
-    knowledge: Map<String, serde_json::Value>,
+    knowledge: Value,
 }
 
 #[derive(Serialize)]
@@ -177,13 +177,15 @@ fn digest_definition(
     let knowledge = config::read_bounded(&full, MAX_METADATA_BYTES)?;
     let identity =
         source().context("cannot determine rule source identity from a network Git remote")?;
+    let knowledge = knowledge::parse(&knowledge)
+        .with_context(|| format!("invalid {}", knowledge_path.display()))?;
     let document = rule_document(
         root,
         directory,
         rule,
         &identity,
         version,
-        &knowledge,
+        Value::Object(knowledge),
         |prompt| {
             config::read_bounded(prompt, MAX_INSTRUCTION_BYTES)
                 .with_context(|| format!("cannot read review prompt {}", prompt.display()))
@@ -200,12 +202,10 @@ pub(crate) fn rule_document(
     rule: &RuleDefinition,
     source: &str,
     version: &str,
-    knowledge: &str,
+    knowledge: Value,
     read_prompt: impl FnOnce(&Path) -> Result<String>,
 ) -> Result<serde_json::Value> {
     let path = portable_path(directory)?;
-    let knowledge = knowledge::parse(knowledge)
-        .with_context(|| format!("invalid {}", directory.join("rule.yaml").display()))?;
     let kind = match (&rule.check, &rule.review) {
         (Some(_), None) => {
             ensure!(rule.blocking.is_none(), "a check must not declare blocking");

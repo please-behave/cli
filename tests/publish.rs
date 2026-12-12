@@ -29,7 +29,7 @@ const CHECK_DIRECTORY: &str = ".please/checks/check-fixture";
 const REVIEW_DIRECTORY: &str = "sets/core/reviews/review-fixture";
 const CHECK_RULE: &str = "id = 'check-fixture'\nversion = '1.0'\nname = 'Fixture check'\ndescription = 'Check'\nenabled = false\n[check]\ncommand = 'unused-check-command'\ntrigger = { changed_files = ['src/**'] }\n";
 const REVIEW_RULE: &str = "id = 'review-fixture'\nversion = '2.3'\ndescription = 'Review'\n[review]\nprompt = 'prompt.md'\n";
-const KNOWLEDGE: &str = "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixture value\nplacement: Fixture placement\nconditions:\n  - statement: Fixture condition\n    rationale: Fixture rationale\nextension: [true, preserved]\n";
+const KNOWLEDGE: &str = "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixture value\nplacement: Fixture placement\nconditions:\n  - statement: Fixture condition\n    rationale: Fixture rationale\n";
 const SET_KNOWLEDGE: &str = "purpose: Fixture\naudience: Maintainers\ncommonality: Repository checks\nrules:\n  - rule: check-fixture\n    role: Checks inputs\nadmission: [Checks repository inputs]\nexecution_points: Check\n";
 const LOCAL_SET_PATH: &str = ".please/rule-sets/local.toml";
 const LOCAL_SET: &str = "id = 'local'\nname = 'Local checks'\ndescription = 'The local set'\nrun_at = ['check']\nrules = ['check-fixture']\n";
@@ -166,7 +166,7 @@ fn mock_delivery(root: &Path, command: &[&str], url: &str) -> Output {
         }
         Words::Register { .. } => crate::register::send_with_authorization(
             &root,
-            url,
+            Some(url),
             |message| writeln!(stdout, "{message}").unwrap(),
             authorize,
         )
@@ -888,6 +888,61 @@ fn write_registration_inputs(project: &Path) {
 }
 
 #[test]
+// @verifies REQ-0355, REQ-0356, REQ-0360: dry-run and delivery check the same committed knowledge before authorization.
+fn registration_dry_run_and_delivery_validate_the_same_documents() {
+    let root = registration_fixture();
+    let project = root.path();
+    write_registration_inputs(project);
+    support::commit_all(project);
+
+    let listener = listen();
+    let url = gateway_url(&listener);
+    let dry_run = || cli(project, &["register", "--dry-run"], None);
+    let send = || cli(project, &["register", "--gateway-url", &url], None);
+    assert_output(&dry_run(), 0, "Registration documents validated.");
+    assert_output(&cli(project, &["register"], None), 2, "--gateway-url");
+    assert_output(&send(), 2, "ACTIONS_ID_TOKEN_REQUEST_URL");
+    assert_no_request(&listener);
+
+    let rule_path = format!("{CHECK_DIRECTORY}/rule.yaml");
+    for (path, content, field, reason) in [
+        (
+            rule_path.as_str(),
+            format!("{KNOWLEDGE}limitations:\n  - After push: the runner starts\n"),
+            "(check-fixture), field /limitations/0",
+            "not of type",
+        ),
+        (
+            "ruleset.yaml",
+            SET_KNOWLEDGE.replace("    role: Checks inputs\n", ""),
+            "(shared), field /rules/0/role",
+            "required property",
+        ),
+    ] {
+        support::write(project, path, &content);
+        assert_output(&dry_run(), 2, "differs from the current commit");
+        support::commit_all(project);
+        let dry_output = dry_run();
+        let send_output = send();
+        assert_output(&dry_output, 1, &format!("{path} {field}"));
+        assert_output(&dry_output, 1, reason);
+        assert_eq!(dry_output.stderr, send_output.stderr);
+        assert_eq!(send_output.status.code(), Some(1));
+        assert_no_request(&listener);
+        support::write(
+            project,
+            path,
+            if path == rule_path {
+                KNOWLEDGE
+            } else {
+                SET_KNOWLEDGE
+            },
+        );
+        support::commit_all(project);
+    }
+}
+
+#[test]
 // @verifies REQ-0360, REQ-0361, REQ-0367: deliver all three batches in order and report outcomes, with the trigger flag of checks and reviews.
 fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
     let root = registration_fixture();
@@ -1176,8 +1231,7 @@ fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_v
         "problem": "Fixture problem",
         "value": "Fixture value",
         "placement": "Fixture placement",
-        "conditions": [{"statement": "Fixture condition", "rationale": "Fixture rationale"}],
-        "extension": [true, "preserved"]
+        "conditions": [{"statement": "Fixture condition", "rationale": "Fixture rationale"}]
     });
     let expected = json!({
         "commit": commit,

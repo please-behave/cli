@@ -1,4 +1,5 @@
-//! Submit rule, Rule Set and deployment target registrations in order.
+//! Prepare and submit rule, Rule Set and deployment target registrations in order.
+mod knowledge;
 mod sets;
 mod targets;
 
@@ -10,6 +11,7 @@ use crate::{
     process, rule_digest,
 };
 use anyhow::{Context, Result, bail, ensure};
+pub use knowledge::InvalidKnowledge;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -54,16 +56,22 @@ enum State {
 }
 
 pub fn send(root: &Path, gateway_url: &str, show: impl FnMut(&str)) -> Result<()> {
-    send_with_authorization(root, gateway_url, show, gateway::oidc_authorization)
+    send_with_authorization(root, Some(gateway_url), show, gateway::oidc_authorization)
+}
+
+pub fn dry_run(root: &Path, show: impl FnMut(&str)) -> Result<()> {
+    send_with_authorization(root, None, show, gateway::oidc_authorization)
 }
 
 pub(crate) fn send_with_authorization(
     root: &Path,
-    gateway_url: &str,
+    gateway_url: Option<&str>,
     mut show: impl FnMut(&str),
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<()> {
-    let endpoint = gateway::endpoint(gateway_url, "/v1/rule-registrations")?;
+    let delivery = gateway_url
+        .map(|url| gateway::endpoint(url, "/v1/rule-registrations").map(|endpoint| (url, endpoint)))
+        .transpose()?;
     git_snapshot::require_root(root)?;
     let config = gateway::project_config(root)?;
     config.validate_targets().context(".please/config.toml")?;
@@ -117,6 +125,10 @@ pub(crate) fn send_with_authorization(
     let targets_body = targets::prepare(&config.targets)
         .context("cannot prepare deployment target registration batch")?;
     require_clean_inputs(root, &directories, &set_paths, &head)?;
+    let Some((gateway_url, endpoint)) = delivery else {
+        show("Registration documents validated.");
+        return Ok(());
+    };
     let authorization = authorize(&endpoint)?;
     let mut rules_failed = false;
     if !members.is_empty() {
@@ -306,15 +318,17 @@ fn prepare_rule(
     config::identity(&rule.id, &rule.description, &mut BTreeSet::new())?;
     let version = discovery::rule_version(&rule, &definition_path)?
         .with_context(|| format!("rule {} is missing version", rule.id))?;
-    let knowledge = committed_text(root, &directory.join("rule.yaml"), MAX_METADATA_BYTES, tree)
+    let knowledge_path = directory.join("rule.yaml");
+    let knowledge = committed_text(root, &knowledge_path, MAX_METADATA_BYTES, tree)
         .with_context(|| format!("rule {} requires a committed rule.yaml", rule.id))?;
+    let knowledge = knowledge::validate(&knowledge, &knowledge_path, &rule.id, &knowledge::RULE)?;
     let document = rule_digest::rule_document(
         root,
         directory,
         &rule,
         source,
         version,
-        &knowledge,
+        knowledge,
         |prompt| {
             committed_text(
                 root,

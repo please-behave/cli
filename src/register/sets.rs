@@ -1,8 +1,8 @@
-use super::{INVALID_RECEIPT, committed_text, post};
+use super::{INVALID_RECEIPT, committed_text, knowledge, post};
 use crate::{config, discovery, limits::MAX_METADATA_BYTES, rule_digest, rules};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -29,7 +29,7 @@ pub(super) struct Set<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     description: String,
-    knowledge: Map<String, Value>,
+    knowledge: Value,
     members: Vec<SetMember<'a>>,
 }
 
@@ -139,8 +139,8 @@ fn prepare_set<'a>(
     let knowledge_path = path.with_file_name("ruleset.yaml");
     let knowledge = committed_text(root, &knowledge_path, MAX_METADATA_BYTES, tree)
         .with_context(|| format!("Rule Set {} requires a committed ruleset.yaml", set.id))?;
-    let knowledge = rule_digest::knowledge::parse(&knowledge)
-        .with_context(|| format!("invalid {}", knowledge_path.display()))?;
+    let knowledge =
+        knowledge::validate(&knowledge, &knowledge_path, &set.id, &knowledge::RULE_SET)?;
     let mut positions = BTreeMap::new();
     let mut members: Vec<SetMember> = Vec::new();
     for reference in &set.rules {

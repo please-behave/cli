@@ -25,9 +25,12 @@ files:
   - src/gateway.rs
   - src/gateway/auth.rs
   - src/register.rs
+  - src/register/knowledge.rs
   - src/register/sets.rs
   - src/register/targets.rs
   - src/record.rs
+  - why/contracts/rule-knowledge/rule.schema.json
+  - why/contracts/rule-knowledge/ruleset.schema.json
 depends_on:
   - COMP-0003
   - COMP-0006

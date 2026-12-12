@@ -110,11 +110,21 @@ pub enum Words {
     },
     /// Register committed rule versions, Rule Set versions and deployment targets.
     #[command(
-        after_help = "Sends rules, then Rule Sets, then the deployment targets declared in .please/config.toml. Rules and Rule Sets require a version and a committed knowledge document.\n\nSet publish.auth in .please/config.toml to api-key (default) or github-oidc. GitHub OIDC requires id-token: write."
+        after_help = "Validates committed rule and Rule Set knowledge, then sends rules, Rule Sets and deployment targets in that order. Sending requires GitHub OIDC with id-token: write."
     )]
     Register {
-        #[arg(long, value_name = "URL", help = "HTTP or HTTPS origin of the gateway")]
-        gateway_url: String,
+        #[arg(
+            long,
+            value_name = "URL",
+            required_unless_present = "dry_run",
+            help = "HTTP or HTTPS origin of the gateway"
+        )]
+        gateway_url: Option<String>,
+        #[arg(
+            long,
+            help = "Build and validate registrations locally without sending them"
+        )]
+        dry_run: bool,
     },
     /// Report a fact to the gateway.
     Record {
