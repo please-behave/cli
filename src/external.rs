@@ -235,9 +235,14 @@ pub fn repository_selector(git: &str, root: &Path) -> Result<String> {
     Ok(import.git)
 }
 
-/// Explicit cache selection supports embedders and offline integration tests.
-pub fn load(root: &Path, refresh: bool, cache_directory: Option<&Path>) -> Result<Project> {
-    load_with_changes(root, refresh, cache_directory, &mut false)
+/// Explicit cache and trust store selection supports embedders and offline integration tests.
+pub fn load(
+    root: &Path,
+    refresh: bool,
+    cache_directory: Option<&Path>,
+    trust_directory: Option<&Path>,
+) -> Result<Project> {
+    load_with_changes(root, refresh, cache_directory, trust_directory, &mut false)
 }
 
 type Imports = Vec<(Import, Option<String>)>;
@@ -247,12 +252,13 @@ pub(crate) fn load_with_changes(
     root: &Path,
     refresh: bool,
     cache_directory: Option<&Path>,
+    trust_directory: Option<&Path>,
     changed: &mut bool,
 ) -> Result<Project> {
     let root = root.canonicalize()?;
     crate::git_snapshot::require_root(&root)?;
     let loaded = crate::discovery::load(&root)?;
-    let imports = collect_imports(&root, &loaded)?;
+    let imports = collect_imports(&root, &loaded, trust_directory)?;
     // Validate scope-local semantics first; adapter references resolve after merging imports.
     let mut project = config::validate(root.clone(), loaded)?;
     validate_execution_point_mappings(&project, &imports)?;
@@ -323,7 +329,11 @@ pub(crate) fn load_with_changes(
     Ok(project)
 }
 
-fn collect_imports(root: &Path, loaded: &crate::discovery::Loaded) -> Result<Imports> {
+fn collect_imports(
+    root: &Path,
+    loaded: &crate::discovery::Loaded,
+    trust_directory: Option<&Path>,
+) -> Result<Imports> {
     let mut imports: Imports = loaded
         .config
         .imports
@@ -339,7 +349,11 @@ fn collect_imports(root: &Path, loaded: &crate::discovery::Loaded) -> Result<Imp
     for (import, _) in &mut imports {
         import.validate(root)?;
     }
-    trust::require(imports.iter().map(|(import, _)| import.git.as_str()))?;
+    let trust_directory = trust_directory.map_or_else(trust::directory, |path| Ok(path.into()))?;
+    trust::require(
+        &trust_directory,
+        imports.iter().map(|(import, _)| import.git.as_str()),
+    )?;
     imports.sort_by_key(|(import, adapter)| {
         (
             import.key(),

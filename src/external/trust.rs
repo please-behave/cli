@@ -18,7 +18,8 @@ struct Store {
     repositories: BTreeSet<String>,
 }
 
-fn directory() -> Result<PathBuf> {
+/// The user's trust store directory: `$XDG_CONFIG_HOME/please`, else `$HOME/.config/please`.
+pub fn directory() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
         let path = PathBuf::from(path);
         ensure!(path.is_absolute(), "XDG_CONFIG_HOME must be absolute");
@@ -41,20 +42,19 @@ fn read(directory: &Path) -> Result<Store> {
     Ok(store)
 }
 
-fn update(change: impl FnOnce(&mut BTreeSet<String>) -> bool) -> Result<bool> {
-    let directory = directory()?;
-    fs::create_dir_all(&directory).context("cannot create trust store directory")?;
+fn update(directory: &Path, change: impl FnOnce(&mut BTreeSet<String>) -> bool) -> Result<bool> {
+    fs::create_dir_all(directory).context("cannot create trust store directory")?;
     let _lock = Lock::acquire(&directory.join("trust.lock"))?;
-    let mut store = read(&directory)?;
+    let mut store = read(directory)?;
     let changed = change(&mut store.repositories);
     if changed {
-        let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
         temporary.write_all(toml::to_string_pretty(&store)?.as_bytes())?;
         temporary.as_file().sync_all()?;
         temporary
             .persist(directory.join("trust.toml"))
             .context("cannot publish trust store")?;
-        fs::File::open(&directory)?.sync_all()?;
+        fs::File::open(directory)?.sync_all()?;
     }
     Ok(changed)
 }
@@ -116,10 +116,13 @@ pub fn identity(git: &str) -> String {
     }
 }
 
-/// Fails unless every named repository is trusted, reading only the local store.
-pub fn require<'a>(repositories: impl IntoIterator<Item = &'a str>) -> Result<()> {
+/// Fails unless every named repository is trusted, reading only the store in `directory`.
+pub fn require<'a>(
+    directory: &Path,
+    repositories: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
     let wanted: BTreeSet<String> = repositories.into_iter().map(identity).collect();
-    let trusted = read(&directory()?)?.repositories;
+    let trusted = read(directory)?.repositories;
     if let Some(repository) = wanted
         .iter()
         .find(|repository| !trusted.contains(*repository))
@@ -132,17 +135,17 @@ pub fn require<'a>(repositories: impl IntoIterator<Item = &'a str>) -> Result<()
 }
 
 /// Returns whether the store changed.
-pub fn add(git: &str) -> Result<bool> {
+pub fn add(directory: &Path, git: &str) -> Result<bool> {
     let identity = identity(git);
-    update(|repositories| repositories.insert(identity))
+    update(directory, |repositories| repositories.insert(identity))
 }
 
 /// Returns whether the store changed.
-pub fn remove(git: &str) -> Result<bool> {
+pub fn remove(directory: &Path, git: &str) -> Result<bool> {
     let identity = identity(git);
-    update(|repositories| repositories.remove(&identity))
+    update(directory, |repositories| repositories.remove(&identity))
 }
 
-pub fn list() -> Result<Vec<String>> {
-    Ok(read(&directory()?)?.repositories.into_iter().collect())
+pub fn list(directory: &Path) -> Result<Vec<String>> {
+    Ok(read(directory)?.repositories.into_iter().collect())
 }

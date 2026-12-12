@@ -68,19 +68,21 @@ fn trust(
     list: bool,
     color: bool,
 ) -> Result<i32> {
+    use please::external::trust;
     if list {
-        for repository in please::external::trust::list()? {
+        for repository in trust::list(&trust::directory()?)? {
             println!("{}", terminal::clean(&repository));
         }
         return Ok(0);
     }
     let selector =
         please::external::repository_selector(&repository.context("missing repository")?, root)?;
-    let identity = please::external::trust::identity(&selector);
+    let identity = trust::identity(&selector);
+    let store = trust::directory()?;
     let changed = if remove {
-        please::external::trust::remove(&selector)?
+        trust::remove(&store, &selector)?
     } else {
-        please::external::trust::add(&selector)?
+        trust::add(&store, &selector)?
     };
     let message = match (remove, changed) {
         (false, true) => format!("Trusted {identity}."),

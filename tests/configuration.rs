@@ -519,6 +519,7 @@ struct External {
     root: PathBuf,
     remote: PathBuf,
     cache: PathBuf,
+    config: TempDir,
 }
 impl External {
     fn new() -> Self {
@@ -558,6 +559,7 @@ impl External {
             root,
             remote,
             cache,
+            config: tempfile::tempdir().unwrap(),
         };
         f.commit();
         f
@@ -569,7 +571,7 @@ impl External {
     }
     fn imports(&self, selections: &[(&str, &str)]) {
         let mut text = "project = 'My_App'\n[execution_points]\ncustom = []\n".to_string();
-        support::trust(&self.remote);
+        support::trust(self.config.path(), &self.remote);
         for (path, reference) in selections {
             _ = writeln!(
                 text,
@@ -580,7 +582,12 @@ impl External {
         write(&self.root, ".please/config.toml", &text);
     }
     fn load(&self, refresh: bool) -> anyhow::Result<config::Project> {
-        external::load(&self.root, refresh, Some(&self.cache))
+        external::load(
+            &self.root,
+            refresh,
+            Some(&self.cache),
+            Some(&support::trust_store(self.config.path())),
+        )
     }
 }
 

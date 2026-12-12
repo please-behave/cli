@@ -570,13 +570,13 @@ pub(crate) fn identity(id: &str, description: &str, ids: &mut BTreeSet<String>) 
     nonempty(description, "description")
 }
 pub fn load(root: &Path) -> Result<Project> {
-    crate::external::load(root, false, None)
+    crate::external::load(root, false, None, None)
 }
 
 /// Refresh external sources and publish resolution state only after full validation.
 pub fn refresh(root: &Path) -> Result<(Project, bool)> {
     let mut changed = false;
-    let project = crate::external::load_with_changes(root, true, None, &mut changed)?;
+    let project = crate::external::load_with_changes(root, true, None, None, &mut changed)?;
     Ok((project, changed))
 }
 

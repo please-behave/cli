@@ -218,9 +218,9 @@ fn set(root: &Path, directory: &str, rules: &[&str]) {
         ),
     );
 }
-fn imports(root: &Path, remote: &Path, selections: &[&str]) {
+fn imports(config: &Path, root: &Path, remote: &Path, selections: &[&str]) {
     let mut text = "project = 'My_App'\n".to_owned();
-    support::trust(remote);
+    support::trust(config, remote);
     for path in selections {
         _ = writeln!(
             text,
@@ -229,6 +229,20 @@ fn imports(root: &Path, remote: &Path, selections: &[&str]) {
         );
     }
     write(root, ".please/config.toml", &text);
+}
+/// Loads with the test's own cache and trust store.
+fn load(
+    root: &tempfile::TempDir,
+    refresh: bool,
+    cache: &tempfile::TempDir,
+    config: &tempfile::TempDir,
+) -> anyhow::Result<config::Project> {
+    external::load(
+        root.path(),
+        refresh,
+        Some(cache.path()),
+        Some(&support::trust_store(config.path())),
+    )
 }
 fn commit(root: &Path) {
     git(root, &["add", "."]);
@@ -241,6 +255,7 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     let root = project();
     let remote = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
     git(remote.path(), &["init", "--quiet", "--initial-branch=main"]);
     set(remote.path(), "definitions", &[]);
     adapter(remote.path(), "definitions", "central", "central-model");
@@ -248,8 +263,13 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     review(remote.path(), "rules", "external", Some("central"), "");
     commit(remote.path());
     review(root.path(), ".please", "local", Some("central"), "");
-    imports(root.path(), remote.path(), &["reviews", "definitions"]);
-    let p = external::load(root.path(), true, Some(cache.path())).unwrap();
+    imports(
+        config.path(),
+        root.path(),
+        remote.path(),
+        &["reviews", "definitions"],
+    );
+    let p = load(&root, true, &cache, &config).unwrap();
     assert_eq!(p.adapters.len(), 1);
     assert_eq!(p.reviews.len(), 2);
     assert!(p.reviews.iter().all(
@@ -258,8 +278,13 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     let original = planner::build(&p, Some("check"), false).unwrap().plan;
     let state_path = root.path().join(".git/please/external-rule-sets.json");
     let state = fs::read(&state_path).unwrap();
-    imports(root.path(), remote.path(), &["definitions", "reviews"]);
-    let offline = external::load(root.path(), false, Some(cache.path())).unwrap();
+    imports(
+        config.path(),
+        root.path(),
+        remote.path(),
+        &["definitions", "reviews"],
+    );
+    let offline = load(&root, false, &cache, &config).unwrap();
     assert_eq!(
         planner::build(&offline, Some("check"), false)
             .unwrap()
@@ -283,25 +308,20 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     assert_eq!(recorder.0.lock().unwrap().len(), 2);
     // Same immutable definition may be imported repeatedly without a conflict.
     imports(
+        config.path(),
         root.path(),
         remote.path(),
         &["definitions", "reviews", "definitions"],
     );
     assert_eq!(
-        external::load(root.path(), true, Some(cache.path()))
-            .unwrap()
-            .adapters
-            .len(),
+        load(&root, true, &cache, &config).unwrap().adapters.len(),
         1
     );
     let repeated_state = fs::read(&state_path).unwrap();
     assert_eq!(state, repeated_state);
     // A local declaration cannot override centrally distributed settings.
     adapter(root.path(), ".please", "central", "central-model");
-    let error = format!(
-        "{:#}",
-        external::load(root.path(), true, Some(cache.path())).unwrap_err()
-    );
+    let error = format!("{:#}", load(&root, true, &cache, &config).unwrap_err());
     assert!(
         error.contains("duplicate adapter") && error.contains("central"),
         "{error}"
@@ -312,10 +332,7 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     adapter(remote.path(), "reviews", "central", "central-model");
     commit(remote.path());
     assert_eq!(
-        external::load(root.path(), true, Some(cache.path()))
-            .unwrap()
-            .adapters
-            .len(),
+        load(&root, true, &cache, &config).unwrap().adapters.len(),
         1
     );
     let state = fs::read(&state_path).unwrap();
@@ -323,27 +340,21 @@ fn imported_adapters_resolve_across_sets_offline_and_reconcile_atomically() {
     adapter(remote.path(), "reviews", "central", "other-model");
     commit(remote.path());
     assert!(
-        format!(
-            "{:#}",
-            external::load(root.path(), true, Some(cache.path())).unwrap_err()
-        )
-        .contains("duplicate adapter")
+        format!("{:#}", load(&root, true, &cache, &config).unwrap_err())
+            .contains("duplicate adapter")
     );
     assert_eq!(fs::read(&state_path).unwrap(), state);
     fs::remove_dir_all(remote.path().join("reviews/adapters")).unwrap();
     fs::remove_dir_all(remote.path().join("definitions/adapters")).unwrap();
     commit(remote.path());
-    let error = format!(
-        "{:#}",
-        external::load(root.path(), true, Some(cache.path())).unwrap_err()
-    );
+    let error = format!("{:#}", load(&root, true, &cache, &config).unwrap_err());
     assert!(
         error.contains("central") && error.contains("review"),
         "{error}"
     );
     assert_eq!(fs::read(&state_path).unwrap(), state);
     // Offline resolution retains the previously validated revision.
-    assert!(external::load(root.path(), false, Some(cache.path())).is_ok());
+    assert!(load(&root, false, &cache, &config).is_ok());
 }
 
 #[test]
@@ -352,6 +363,7 @@ fn identical_adapters_of_different_revisions_coexist() {
     let root = project();
     let remote = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
     git(remote.path(), &["init", "--quiet", "--initial-branch=main"]);
     for directory in ["first", "second"] {
         set(remote.path(), directory, &[]);
@@ -361,7 +373,7 @@ fn identical_adapters_of_different_revisions_coexist() {
     git(remote.path(), &["tag", "v1"]);
     write(remote.path(), "second/NOTES.md", "Unrelated change\n");
     commit(remote.path());
-    support::trust(remote.path());
+    support::trust(config.path(), remote.path());
     let configure = |first: &str, second: &str| {
         let mut text = String::new();
         for (path, reference) in [("first", first), ("second", second)] {
@@ -379,18 +391,12 @@ fn identical_adapters_of_different_revisions_coexist() {
     };
     configure("v1", "main");
     assert_eq!(
-        external::load(root.path(), true, Some(cache.path()))
-            .unwrap()
-            .adapters
-            .len(),
+        load(&root, true, &cache, &config).unwrap().adapters.len(),
         1
     );
     adapter(remote.path(), "second", "central", "other-model");
     commit(remote.path());
-    let error = format!(
-        "{:#}",
-        external::load(root.path(), true, Some(cache.path())).unwrap_err()
-    );
+    let error = format!("{:#}", load(&root, true, &cache, &config).unwrap_err());
     assert!(error.contains("duplicate adapter"), "{error}");
 }
 
@@ -417,6 +423,7 @@ fn imported_cli_commands_follow_existing_explicit_import_trust() {
     let root = project();
     let remote = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
     git(remote.path(), &["init", "--quiet", "--initial-branch=main"]);
     set(remote.path(), "quality", &["rules/reviews/external"]);
     review(remote.path(), "rules", "external", Some("central"), "");
@@ -426,9 +433,9 @@ fn imported_cli_commands_follow_existing_explicit_import_trust() {
         "command = './tool'\ntimeout_seconds = 5\n[parameters]\nlabel = 'central-model'\n[requirements]\nexecutables = ['./tool']\n",
     );
     commit(remote.path());
-    imports(root.path(), remote.path(), &["quality"]);
+    imports(config.path(), root.path(), remote.path(), &["quality"]);
     // Refresh validates configuration without executing imported commands or requirements.
-    assert!(external::load(root.path(), true, Some(cache.path())).is_ok());
+    assert!(load(&root, true, &cache, &config).is_ok());
     write(
         root.path(),
         "tool",
@@ -440,7 +447,7 @@ print(json.dumps({'protocol_version':1,'reason':'Evidence inspected','findings':
 ",
     );
     fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
-    let p = external::load(root.path(), false, Some(cache.path())).unwrap();
+    let p = load(&root, false, &cache, &config).unwrap();
     let result = please::verify_project_at(
         p,
         &please::adapter::Configured,

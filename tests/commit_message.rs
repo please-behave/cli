@@ -13,10 +13,16 @@ use std::{
     process::Output,
 };
 
+/// The fixture's own user configuration, next to its project.
+fn config_home(root: &Path) -> PathBuf {
+    root.with_file_name("config")
+}
+
 fn cli(root: &Path, args: &[&str]) -> Output {
     support::command(env!("CARGO_BIN_EXE_please"))
         .args(args)
         .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home(root))
         .env("NO_COLOR", "1")
         .output()
         .unwrap()
@@ -64,7 +70,8 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let temporary = tempfile::tempdir().unwrap();
-        let root = temporary.path().canonicalize().unwrap();
+        let root = temporary.path().canonicalize().unwrap().join("project");
+        fs::create_dir(&root).unwrap();
         ok(git(&root, &["init", "--quiet", "--initial-branch=main"]));
         please::init::init(&root).unwrap();
         fs::remove_dir_all(root.join(".please/checks")).unwrap();
@@ -370,7 +377,7 @@ fn imported_message_reviews_use_the_same_hook_contract() {
     ));
     let revision = String::from_utf8(ok(git(&source, &["rev-parse", "HEAD"])).stdout).unwrap();
     fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
-    support::trust(&source);
+    support::trust(&config_home(&f.root), &source);
     support::write(
         &f.root,
         ".please/config.toml",

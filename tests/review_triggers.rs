@@ -567,6 +567,7 @@ fn imported_patterns_share_validation_and_consumer_paths() {
     let root = fixture();
     let remote = fixture();
     let cache = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
     write(
         remote.path(),
         "rules/ruleset.toml",
@@ -580,7 +581,7 @@ fn imported_patterns_share_validation_and_consumer_paths() {
     let rule = "id = 'quality'\ndescription = 'Review consumer'\n[review]\nprompt = 'prompt.md'\n[review.trigger]\nchanged_files = ['../outside']\n";
     write(remote.path(), "rules/reviews/quality/rule.toml", rule);
     let invalid = commit(remote.path());
-    support::trust(remote.path());
+    support::trust(config.path(), remote.path());
     let imports = |revision: &str| {
         format!(
             "project = 'My_App'\n[[imports]]\ngit = {:?}\npath = 'rules'\nref = {revision:?}\n",
@@ -588,7 +589,13 @@ fn imported_patterns_share_validation_and_consumer_paths() {
         )
     };
     write(root.path(), ".please/config.toml", &imports(&invalid));
-    let error = please::external::load(root.path(), true, Some(cache.path())).unwrap_err();
+    let error = please::external::load(
+        root.path(),
+        true,
+        Some(cache.path()),
+        Some(&support::trust_store(config.path())),
+    )
+    .unwrap_err();
     assert!(format!("{error:#}").contains("invalid changed_files pattern"));
     write(
         remote.path(),
@@ -597,7 +604,13 @@ fn imported_patterns_share_validation_and_consumer_paths() {
     );
     let valid = commit(remote.path());
     write(root.path(), ".please/config.toml", &imports(&valid));
-    let project = please::external::load(root.path(), true, Some(cache.path())).unwrap();
+    let project = please::external::load(
+        root.path(),
+        true,
+        Some(cache.path()),
+        Some(&support::trust_store(config.path())),
+    )
+    .unwrap();
     let review = project
         .reviews
         .iter()

@@ -1,4 +1,5 @@
 # In-process tests cannot set variables themselves: `std::env::set_var` is unsafe and unsafe code is forbidden.
 [env]
 PLEASE_CHANGE_BASE = "HEAD"
+# Fixtures select their own trust store; this empty fallback keeps tests away from the user's configuration.
 XDG_CONFIG_HOME = { value = "target/test-config", relative = true }

@@ -47,6 +47,7 @@ struct Fixture {
     adapters: PathBuf,
     consumer: PathBuf,
     cache: PathBuf,
+    config: PathBuf,
     rules_ref: String,
     adapter_ref: String,
 }
@@ -109,6 +110,7 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
             adapters,
             consumer,
             cache: root.join("cache"),
+            config: root.join("config"),
             rules_ref,
             adapter_ref,
         };
@@ -117,8 +119,8 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
     }
     fn configure(&self, rules: bool, adapter: bool) {
         let mut text = "project = 'Adapter consumer'\n".to_owned();
-        support::trust(&self.rules);
-        support::trust(&self.adapters);
+        support::trust(&self.config, &self.rules);
+        support::trust(&self.config, &self.adapters);
         if rules {
             _ = writeln!(
                 text,
@@ -138,7 +140,12 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
         support::write(&self.consumer, ".please/config.toml", &text);
     }
     fn load(&self, refresh: bool) -> anyhow::Result<config::Project> {
-        external::load(&self.consumer, refresh, Some(&self.cache))
+        external::load(
+            &self.consumer,
+            refresh,
+            Some(&self.cache),
+            Some(&support::trust_store(&self.config)),
+        )
     }
     fn cached(&self, project: &config::Project) -> PathBuf {
         let origin = &project.external_adapters["quality"].origin;

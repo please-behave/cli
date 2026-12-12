@@ -85,14 +85,21 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     command
 }
 
-/// Trust a repository for imports in the isolated user trust store that `.cargo/config.toml` selects.
-pub fn trust(repository: &Path) {
-    trust_location(repository.to_str().unwrap());
+/// The trust store of a fixture whose processes run with `XDG_CONFIG_HOME` set to `config`.
+///
+/// Each fixture keeps its configuration in its own temporary directory, so no store is shared or outlives it.
+pub fn trust_store(config: &Path) -> std::path::PathBuf {
+    config.join("please")
+}
+
+/// Trust a repository for imports in the fixture's own trust store.
+pub fn trust(config: &Path, repository: &Path) {
+    trust_location(config, repository.to_str().unwrap());
 }
 
 /// Like [`trust`] for a Git location that is not a local path.
-pub fn trust_location(location: &str) {
-    please::external::trust::add(location).unwrap();
+pub fn trust_location(config: &Path, location: &str) {
+    please::external::trust::add(&trust_store(config), location).unwrap();
 }
 
 /// Commit everything so that the unpushed history is a change set for reviews at pre-push.

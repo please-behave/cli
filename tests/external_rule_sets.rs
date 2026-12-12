@@ -132,6 +132,7 @@ struct Fixture {
     root: PathBuf,
     remote: PathBuf,
     cache: PathBuf,
+    config: PathBuf,
 }
 impl Fixture {
     fn new() -> Self {
@@ -140,6 +141,7 @@ impl Fixture {
         let root = base.join("project");
         let remote = base.join("remote");
         let cache = base.join("cache");
+        let config = base.join("config");
         fs::create_dir(&root).unwrap();
         fs::create_dir(&remote).unwrap();
         fs::create_dir(&cache).unwrap();
@@ -165,10 +167,11 @@ custom = []
             root,
             remote,
             cache,
+            config,
         }
     }
     fn imports(&self, selections: &[(&str, &str)]) {
-        support::trust(&self.remote);
+        support::trust(&self.config, &self.remote);
         self.untrusted_imports(selections);
     }
     fn untrusted_imports(&self, selections: &[(&str, &str)]) {
@@ -188,7 +191,15 @@ custom = []
         write(&self.root, ".please/config.toml", &text);
     }
     fn load(&self, refresh: bool) -> anyhow::Result<config::Project> {
-        external::load(&self.root, refresh, Some(&self.cache))
+        external::load(
+            &self.root,
+            refresh,
+            Some(&self.cache),
+            Some(&self.trust_store()),
+        )
+    }
+    fn trust_store(&self) -> PathBuf {
+        support::trust_store(&self.config)
     }
     fn state(&self) -> Vec<u8> {
         fs::read(self.root.join(".git/please/external-rule-sets.json")).unwrap()
@@ -356,6 +367,7 @@ fn sync_output_tracks_import_state_and_cache_changes_without_hook_changes() {
             .args(["sync", "--yes"])
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .env("NO_COLOR", "1")
             .output()
             .unwrap();
@@ -419,6 +431,7 @@ fn refreshing_an_import_needs_no_update_confirmation_or_announcement() {
         let output = support::command(env!("CARGO_BIN_EXE_please"))
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .env("NO_COLOR", "1")
             .args(["sync"])
             .output()
@@ -433,7 +446,13 @@ fn refreshing_an_import_needs_no_update_confirmation_or_announcement() {
     let revision = commit(&f.remote);
     sync();
     assert_ne!(f.state(), previous);
-    let project = external::load(&f.root, false, Some(&f.cache.join("please"))).unwrap();
+    let project = external::load(
+        &f.root,
+        false,
+        Some(&f.cache.join("please")),
+        Some(&f.trust_store()),
+    )
+    .unwrap();
     assert!(
         project
             .effective
@@ -861,6 +880,7 @@ fn cli(f: &Fixture, args: &[&str]) -> std::process::Output {
     support::command(env!("CARGO_BIN_EXE_please"))
         .current_dir(&f.root)
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("NO_COLOR", "1")
         .args(args)
         .output()
@@ -942,6 +962,7 @@ fn blocked_git(f: &Fixture, operation: &str) -> (TempDir, std::process::Command)
         .current_dir(&f.root)
         .args(["sync", "--yes"])
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("PATH", path)
         .env(
             "TEST_REAL_GIT",
@@ -1090,6 +1111,7 @@ fn bounded_state_and_shared_cache_lock_waits_fail_synchronization() {
         command
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .args(["sync", "--yes"]);
         let started = std::time::Instant::now();
         let output =
@@ -1142,7 +1164,13 @@ fn killed_sync_releases_project_and_shared_cache_locks() {
         drop(locked_file(path));
     }
     assert!(cli(&f, &["sync", "--yes"]).status.success());
-    external::load(&f.root, false, Some(&f.cache.join("please"))).unwrap();
+    external::load(
+        &f.root,
+        false,
+        Some(&f.cache.join("please")),
+        Some(&f.trust_store()),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -1202,6 +1230,7 @@ fn cli_refresh_cached_plan_and_offline_hook_keep_existing_lifecycle() {
     let hook = support::command(f.root.join(".git/hooks/pre-commit"))
         .current_dir(&f.root)
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("PATH", std::env::join_paths(paths).unwrap())
         .output()
         .unwrap();
@@ -1279,8 +1308,9 @@ fn check_can_sync_imports_in_another_repository() {
         "other-sync",
         &["check"],
         &format!(
-            "export XDG_CACHE_HOME={:?}\ncd {:?} && exec {:?} sync --yes",
+            "export XDG_CACHE_HOME={:?} XDG_CONFIG_HOME={:?}\ncd {:?} && exec {:?} sync --yes",
             other.cache,
+            other.config,
             other.root,
             env!("CARGO_BIN_EXE_please")
         ),
@@ -1345,6 +1375,7 @@ fn all_fixed_hooks_execute_imported_rules_offline() {
         let output = support::command(f.root.join(".git/hooks").join(event))
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .env("PATH", &paths)
             .output()
             .unwrap();
@@ -1395,7 +1426,9 @@ fn separate_projects_resolving_concurrently_share_one_cache() {
     .unwrap();
     std::thread::scope(|scope| {
         let a = scope.spawn(|| f.load(true).unwrap());
-        let b = scope.spawn(|| external::load(&second, true, Some(&f.cache)).unwrap());
+        let b = scope.spawn(|| {
+            external::load(&second, true, Some(&f.cache), Some(&f.trust_store())).unwrap()
+        });
         let a = a.join().unwrap();
         let b = b.join().unwrap();
         assert_eq!(
@@ -1462,7 +1495,7 @@ fn authentication_failure_hides_helper_diagnostics() {
         "ssh://git@example.invalid/rules.git",
     );
     fs::write(path, text).unwrap();
-    support::trust_location("ssh://git@example.invalid/rules.git");
+    support::trust_location(&f.config, "ssh://git@example.invalid/rules.git");
     let ssh = f.root.with_file_name("fake-ssh");
     fs::write(
         &ssh,
@@ -1473,6 +1506,7 @@ fn authentication_failure_hides_helper_diagnostics() {
     let output = support::command(env!("CARGO_BIN_EXE_please"))
         .current_dir(&f.root)
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("GIT_SSH_COMMAND", ssh)
         .env("GIT_SSH_VARIANT", "ssh")
         .args(["sync", "--yes"])
@@ -1535,10 +1569,11 @@ fn ssh_ports_and_ipv6_authorities_reach_host_git_without_password_confusion() {
         "ssh://[::1]:2222/rules.git",
     ] {
         fs::write(&path, text.replace(f.remote.to_str().unwrap(), url)).unwrap();
-        support::trust_location(url);
+        support::trust_location(&f.config, url);
         let output = support::command(env!("CARGO_BIN_EXE_please"))
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .env("GIT_SSH_COMMAND", &ssh)
             .env("GIT_SSH_VARIANT", "ssh")
             .args(["sync", "--yes"])
@@ -1561,7 +1596,7 @@ fn separate_repositories_with_identical_paths_and_ids_remain_distinct() {
     definitions(&other, "repository", "git --version");
     commit(&other);
     f.imports(&[("repository", "main")]);
-    support::trust(&other);
+    support::trust(&f.config, &other);
     let path = f.root.join(".please/config.toml");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
@@ -1616,7 +1651,7 @@ fn moved_tags_refresh_but_cached_execution_remains_on_the_validated_commit() {
 
 fn mapped_imports(f: &Fixture, mappings: &[(&str, &str)], custom: &[&str]) {
     let mut text = format!("project = 'My_App'\n[execution_points]\ncustom = {custom:?}\n");
-    support::trust(&f.remote);
+    support::trust(&f.config, &f.remote);
     for (path, mapping) in mappings {
         _ = writeln!(
             text,
@@ -1924,6 +1959,7 @@ fn built_in_hooks_execute_imported_and_local_rules_with_message_context() {
         command
             .current_dir(&f.root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .env("PATH", &paths);
         if event == "commit-msg" {
             command.arg(&message);
@@ -2470,6 +2506,7 @@ printf '%s' "$point"
         .env("PLEASE_CHANGE_BASE", "HEAD")
         .args(["run", "--at", "verify"])
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("PATH", path)
         .env("PLEASE_EXECUTION_POINT", "source-point")
         .env("EXPECTED_EXECUTION_POINT", "verify")
@@ -3194,6 +3231,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
         let output = support::command(env!("CARGO_BIN_EXE_please"))
             .current_dir(root)
             .env("XDG_CACHE_HOME", &f.cache)
+            .env("XDG_CONFIG_HOME", &f.config)
             .args(["sync", "--yes"])
             .output()
             .unwrap();
@@ -3209,7 +3247,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
         )
         .unwrap();
         sync(root);
-        let loaded = external::load(root, false, Some(&cache)).unwrap();
+        let loaded = external::load(root, false, Some(&cache), Some(&f.trust_store())).unwrap();
         assert_eq!(
             loaded
                 .effective
@@ -3242,7 +3280,7 @@ fn coordinated_project_and_worktree_resolutions_remain_independent() {
                 assert_eq!(bytes, states[neighbor]);
             }
         }
-        let loaded = external::load(root, false, Some(&cache)).unwrap();
+        let loaded = external::load(root, false, Some(&cache), Some(&f.trust_store())).unwrap();
         assert_eq!(
             loaded
                 .effective
@@ -3277,6 +3315,7 @@ fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
     let mut child = support::command(env!("CARGO_BIN_EXE_please"))
         .current_dir(&f.root)
         .env("XDG_CACHE_HOME", &f.cache)
+        .env("XDG_CONFIG_HOME", &f.config)
         .env("NO_COLOR", "1")
         .args(["sync"])
         .stdin(slave.try_clone().unwrap())
@@ -3326,7 +3365,13 @@ fn coordinated_declined_terminal_approval_keeps_refreshed_imports() {
     // Loading without refresh after making the source unavailable proves the resolution survived rejection.
     let expected = git(&f.remote, &["rev-parse", "HEAD"]);
     fs::rename(&f.remote, f.remote.with_extension("offline")).unwrap();
-    let loaded = external::load(&f.root, false, Some(&f.cache.join("please"))).unwrap();
+    let loaded = external::load(
+        &f.root,
+        false,
+        Some(&f.cache.join("please")),
+        Some(&f.trust_store()),
+    )
+    .unwrap();
     let origins: Vec<_> = loaded
         .effective
         .rules
@@ -3399,18 +3444,6 @@ fn coordinated_sync_preserves_governed_files_through_hook_lifecycle_and_failure(
     assert_eq!(fs::read_to_string(hook).unwrap(), foreign);
 }
 
-/// Runs the executable with an empty user trust store of its own, outside the project.
-fn please_with_own_trust(f: &Fixture, args: &[&str]) -> std::process::Output {
-    support::command(env!("CARGO_BIN_EXE_please"))
-        .args(args)
-        .current_dir(&f.root)
-        .env("XDG_CACHE_HOME", &f.cache)
-        .env("XDG_CONFIG_HOME", f.root.parent().unwrap().join("config"))
-        .env("NO_COLOR", "1")
-        .output()
-        .unwrap()
-}
-
 #[test]
 fn untrusted_repositories_block_sync_plan_and_run_before_retrieval() {
     // @verifies REQ-0334: no retrieval happens and the error names the repository and the trust command.
@@ -3418,7 +3451,7 @@ fn untrusted_repositories_block_sync_plan_and_run_before_retrieval() {
     let f = Fixture::new();
     f.untrusted_imports(&[("repository", "main")]);
     for args in [&["sync", "--yes"][..], &["run", "--plan"], &["run"]] {
-        let output = please_with_own_trust(&f, args);
+        let output = cli(&f, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("is not trusted"), "{stderr}");
@@ -3428,7 +3461,7 @@ fn untrusted_repositories_block_sync_plan_and_run_before_retrieval() {
         );
         assert!(!f.cache.join("please").exists(), "{args:?} retrieved");
     }
-    let listed = please_with_own_trust(&f, &["trust", "--list"]);
+    let listed = cli(&f, &["trust", "--list"]);
     assert_eq!(listed.status.code(), Some(0));
     assert!(listed.stdout.is_empty(), "{listed:?}");
 }
@@ -3441,35 +3474,35 @@ fn trust_commands_grant_and_revoke_trust_for_the_whole_repository() {
     // @verifies REQ-0337: only the explicit commands change trust.
     let f = Fixture::new();
     f.untrusted_imports(&[("repository", "main")]);
-    let granted = please_with_own_trust(&f, &["trust", f.remote.to_str().unwrap()]);
+    let granted = cli(&f, &["trust", f.remote.to_str().unwrap()]);
     assert_eq!(granted.status.code(), Some(0), "{granted:?}");
     assert!(String::from_utf8_lossy(&granted.stdout).starts_with("Trusted "));
-    let again = please_with_own_trust(&f, &["trust", f.remote.to_str().unwrap()]);
+    let again = cli(&f, &["trust", f.remote.to_str().unwrap()]);
     assert!(String::from_utf8_lossy(&again.stdout).starts_with("Already trusted "));
-    let store = f.root.parent().unwrap().join("config/please/trust.toml");
+    let store = f.config.join("please/trust.toml");
     assert!(store.is_file());
     assert!(!f.root.join(".please/trust.toml").exists());
     assert!(!f.root.join(".git/please/trust.toml").exists());
 
-    let first = please_with_own_trust(&f, &["sync", "--yes"]);
+    let first = cli(&f, &["sync", "--yes"]);
     assert_eq!(first.status.code(), Some(0), "{first:?}");
     git(&f.remote, &["tag", "v1"]);
     write(&f.remote, "repository/new-resource", "later revision\n");
     commit(&f.remote);
     f.untrusted_imports(&[("repository", "main"), ("software", "v1")]);
-    let output = please_with_own_trust(&f, &["sync", "--yes"]);
+    let output = cli(&f, &["sync", "--yes"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let plan = please_with_own_trust(&f, &["run", "--plan"]);
+    let plan = cli(&f, &["run", "--plan"]);
     assert_eq!(plan.status.code(), Some(0), "{plan:?}");
 
-    let revoked = please_with_own_trust(&f, &["trust", "--remove", f.remote.to_str().unwrap()]);
+    let revoked = cli(&f, &["trust", "--remove", f.remote.to_str().unwrap()]);
     assert_eq!(revoked.status.code(), Some(0), "{revoked:?}");
     for args in [&["run", "--plan"][..], &["run"], &["sync", "--yes"]] {
-        let output = please_with_own_trust(&f, args);
+        let output = cli(&f, args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("is not trusted"));
     }
-    let listed = please_with_own_trust(&f, &["trust", "--list"]);
+    let listed = cli(&f, &["trust", "--list"]);
     assert!(listed.stdout.is_empty(), "{listed:?}");
 }
 

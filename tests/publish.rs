@@ -1947,6 +1947,7 @@ fn expected_results(items: &[report::Item], published: &Value) -> Vec<Value> {
 fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     let root = fixture(None);
     let cache = tempfile::tempdir().unwrap();
+    let config_home = tempfile::tempdir().unwrap();
     let (remote, digest) = imported_remote();
 
     let project = root.path();
@@ -1982,7 +1983,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
         .replace("\nimports = []\n", "\n")
         .replace("\ncustom = []\n", "\ncustom = ['verify']\n");
     for selector in [SELECTOR, &file_selector] {
-        support::trust_location(selector);
+        support::trust_location(config_home.path(), selector);
         _ = writeln!(
             config,
             "\n[[imports]]\ngit = {selector:?}\npath = 'sets/core'\nref = 'main'\nexecution_points = {{ validate = 'verify' }}"
@@ -1994,6 +1995,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     let invoke = |args: &[&str]| {
         cli_command(project, args)
             .env("XDG_CACHE_HOME", cache.path())
+            .env("XDG_CONFIG_HOME", config_home.path())
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", format!("url.{file_selector}.insteadOf"))
             .env("GIT_CONFIG_VALUE_0", SELECTOR)
