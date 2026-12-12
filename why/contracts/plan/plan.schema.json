@@ -152,7 +152,7 @@
         },
         "digest": {
           "type": "string",
-          "pattern": "^v1:sha256:[0-9a-f]{64}$"
+          "pattern": "^v2:sha256:[0-9a-f]{64}$"
         }
       }
     },

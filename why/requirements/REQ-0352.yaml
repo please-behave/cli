@@ -1,16 +1,21 @@
 id: REQ-0352
-name: Rule Digests Identify Versioned Rule Metadata
+name: Rule Digests Identify Versioned Rule Material
 area: rules
 description: >-
-  The CLI must compute the canonical ledger:CON-0005 digest from the source
-  files of an eligible local or imported rule. The input must use the normalized
-  Git identity of the project repository or import, the repository-relative
-  rule directory, the source-local rule ID, and the covered definition,
-  review prompt and knowledge fields. A rule without a declared version or
-  without a rule knowledge document must have no digest.
+  The CLI must compute the canonical ledger:CON-0005 scheme 2 digest from the
+  source files of an eligible local or imported rule. The input must use the
+  normalized Git identity of the project repository or import, the
+  repository-relative rule directory, the source-local rule ID, the covered
+  review prompt and knowledge fields, the complete parsed rule.toml as
+  `definition`, the file manifest of REQ-0376 as `files` and an empty
+  `shared_files` object. A rule without a declared version or without a rule
+  knowledge document must have no digest. A rule.toml value that the canonical
+  form rejects, such as a float, must leave the rule without a digest and name
+  the value in a diagnostic.
 rationale: >-
-  Registrations and published results can identify the same rule version
-  without relying on run-specific bindings.
+  Registrations and published results can identify the same rule version,
+  including the logic it runs, without relying on run-specific bindings.
 decisions:
   - why:DEC-0010
-  - why:DEC-0012
+  - why:DEC-0039
+  - why:DEC-0040

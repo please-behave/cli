@@ -82,6 +82,7 @@ pub(crate) fn send_with_authorization(
     let tree = git_text(root, &["ls-tree", "-rz", "--full-tree", &head])
         .context("cannot enumerate files in the registration commit")?;
     let tree = committed_files(&tree)?;
+    let tracked = tracked_entries(&tree);
     let files = git_text(
         root,
         &[
@@ -110,7 +111,7 @@ pub(crate) fn send_with_authorization(
     };
     let mut members = BTreeMap::new();
     for directory in &directories {
-        let (rule, verification) = prepare_rule(root, directory, &source, &tree)
+        let (rule, verification) = prepare_rule(root, directory, &source, &tree, &tracked)
             .with_context(|| format!("cannot register rule directory {}", directory.display()))?;
         batch.rules.push(rule);
         members.insert(directory.clone(), verification);
@@ -259,6 +260,19 @@ fn committed_files(tree: &str) -> Result<BTreeMap<&str, (&str, &str)>> {
         .collect()
 }
 
+fn tracked_entries(
+    tree: &BTreeMap<&str, (&str, &str)>,
+) -> BTreeMap<String, rule_digest::files::Entry> {
+    tree.iter()
+        .map(|(path, (mode, _))| {
+            (
+                (*path).to_owned(),
+                rule_digest::files::Entry::from_mode(mode),
+            )
+        })
+        .collect()
+}
+
 fn rule_directories<'a>(paths: impl Iterator<Item = &'a str>) -> Result<BTreeSet<PathBuf>> {
     paths
         .filter_map(|name| {
@@ -311,10 +325,12 @@ fn prepare_rule(
     directory: &Path,
     source: &str,
     tree: &BTreeMap<&str, (&str, &str)>,
+    tracked: &BTreeMap<String, rule_digest::files::Entry>,
 ) -> Result<(Value, sets::Member)> {
     let definition_path = directory.join("rule.toml");
     let definition = committed_text(root, &definition_path, MAX_METADATA_BYTES, tree)?;
     let rule: RuleDefinition = discovery::parse_document(&definition, &definition_path)?;
+    let definition = rule_digest::definition(&definition, &definition_path)?;
     config::identity(&rule.id, &rule.description, &mut BTreeSet::new())?;
     let version = discovery::rule_version(&rule, &definition_path)?
         .with_context(|| format!("rule {} is missing version", rule.id))?;
@@ -322,13 +338,19 @@ fn prepare_rule(
     let knowledge = committed_text(root, &knowledge_path, MAX_METADATA_BYTES, tree)
         .with_context(|| format!("rule {} requires a committed rule.yaml", rule.id))?;
     let knowledge = knowledge::validate(&knowledge, &knowledge_path, &rule.id, &knowledge::RULE)?;
+    let files =
+        rule_digest::files::manifest(root, &rule_digest::portable_path(directory)?, tracked)?;
     let document = rule_digest::rule_document(
         root,
         directory,
         &rule,
         source,
         version,
-        knowledge,
+        rule_digest::Covered {
+            definition,
+            files,
+            knowledge,
+        },
         |prompt| {
             committed_text(
                 root,

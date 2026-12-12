@@ -28,11 +28,14 @@ referenced by their IDs.
 ## Rule digests
 
 [REQ-0352](../../requirements/REQ-0352.yaml) defines when a rule has a digest.
-For versioned rules with a knowledge document, the CLI uses the
+For versioned rules with a knowledge document, the CLI uses scheme 2 of the
 [ledger digest contract](https://github.com/please-behave/ledger/blob/main/why/contracts/rule-digest/digest.md).
 The rule directory path is relative to the repository that holds the rule.
 The CLI derives the source from the project's network Git origin or the
-configured network Git selector of the import.
+configured network Git selector of the import. The digest also covers the
+complete parsed `rule.toml` and, under
+[REQ-0376](../../requirements/REQ-0376.yaml), the content hashes of the other
+Git-tracked files of the rule directory.
 
 [REQ-0353](../../requirements/REQ-0353.yaml) requires the digest to include the
 complete parsed rule knowledge object, including unfamiliar fields. Values

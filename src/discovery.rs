@@ -7,7 +7,7 @@ use crate::{
         MAX_RULES,
     },
     repository_identity,
-    rule_digest::RuleMetadata,
+    rule_digest::{self, RuleMetadata, Tracked},
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -111,6 +111,7 @@ pub(crate) struct Loaded {
     pub rule_sets: Vec<(PathBuf, RuleSet)>,
     pub rule_source: Option<String>,
     pub rule_metadata: BTreeMap<String, RuleMetadata>,
+    pub diagnostics: Vec<String>,
 }
 pub(crate) fn load(root: &Path) -> Result<Loaded> {
     let directory = config::path("");
@@ -138,7 +139,14 @@ pub(crate) fn load(root: &Path) -> Result<Loaded> {
     let source = (!directories.is_empty() || !sets.is_empty())
         .then(|| repository_identity::for_local_rule(root, config.publish.as_ref()))
         .flatten();
-    let mut loaded = load_rules(root, config, sets, directories, source.as_deref())?;
+    let index = source.is_some().then(|| rule_digest::files::index(root));
+    let mut loaded = load_rules(
+        root,
+        config,
+        sets,
+        directories,
+        source.as_deref().zip(index.as_ref().map(Tracked::Index)),
+    )?;
     loaded.adapters = adapters(root, &directory.join("adapters"))?;
     Ok(loaded)
 }
@@ -179,7 +187,9 @@ pub(crate) fn load_external(
             .into_iter()
             .map(|(path, kind)| (kind, path))
             .collect(),
-        repository_identity::normalize(git).as_deref(),
+        repository_identity::normalize(git)
+            .as_deref()
+            .map(|source| (source, Tracked::Snapshot)),
     )?;
     // External paths select definitions; the shared resolver still operates on IDs.
     let ids: std::collections::BTreeMap<_, _> = loaded
@@ -335,16 +345,17 @@ fn load_rules(
     config: Config,
     rule_sets: Vec<(PathBuf, RuleSet)>,
     directories: Vec<(String, PathBuf)>,
-    source: Option<&str>,
+    source: Option<(&str, Tracked<'_>)>,
 ) -> Result<Loaded> {
     let mut loaded = Loaded {
         config,
         adapters: vec![],
         rule_sets,
-        rule_source: source.map(str::to_owned),
+        rule_source: source.map(|(source, _)| source.to_owned()),
         checks: vec![],
         reviews: vec![],
         rule_metadata: BTreeMap::new(),
+        diagnostics: vec![],
     };
     for (kind, dir) in directories {
         let full = source_path(root, &dir)?;
@@ -356,11 +367,12 @@ fn load_rules(
         let path = dir.join("rule.toml");
         let rule: RuleDefinition = document(root, &path)?;
         let version = rule_version(&rule, &path)?.map(str::to_owned);
-        if let Some(metadata) =
-            RuleMetadata::from_definition(source, root, &dir, &rule, version.as_deref())
-        {
+        let (metadata, diagnostic) =
+            RuleMetadata::from_definition(source, root, &dir, &rule, version.as_deref());
+        if let Some(metadata) = metadata {
             loaded.rule_metadata.insert(rule.id.clone(), metadata);
         }
+        loaded.diagnostics.extend(diagnostic);
         let name = rule.name.unwrap_or_else(|| rule.id.clone());
         validate_display_name(&name, &path)?;
         match (kind.as_str(), rule.check, rule.review) {

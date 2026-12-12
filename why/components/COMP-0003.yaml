@@ -21,7 +21,8 @@ scope:
     Resolves repository-relative resource paths without following symlinks and
     reads files within size bounds.
   - >-
-    Derives portable repository identities and computes canonical digests from rule source files.
+    Derives portable repository identities and computes canonical digests from
+    rule definitions and the tracked files of rule directories.
   - >-
     Holds the shared defaults and bounds of the public contract.
 out_of_scope:
@@ -48,6 +49,7 @@ files:
   - src/repository_identity.rs
   - src/rule_digest.rs
   - src/rule_digest/canonical.rs
+  - src/rule_digest/files.rs
   - src/rule_digest/knowledge.rs
 depends_on:
   - COMP-0004
@@ -121,3 +123,4 @@ requirements:
   - REQ-0362
   - REQ-0366
   - REQ-0370
+  - REQ-0376

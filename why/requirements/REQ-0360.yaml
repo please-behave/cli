@@ -5,8 +5,9 @@ description: >-
   The register command must prepare every Rule Set defined by the repository
   from its committed definition and ruleset.yaml. Each set must have an
   owner-assigned version. The batch must include the commit, each set's
-  identity, optional display name, description and knowledge, and each member's
-  rule identity, version, canonical digest, declared enabled state, effective
+  identity, optional display name, description and knowledge, its parsed
+  definition without its version, and each member's
+  rule identity, version, scheme 2 digest, declared enabled state, effective
   execution points in the set and, for a rule with file-change triggers, the
   trigger flag.
   Invalid local inputs must fail before any batch is sent.
@@ -16,5 +17,6 @@ description: >-
 rationale: >-
   Registered membership describes a reproducible set version from its owner's repository.
 decisions:
-  - why:DEC-0016
   - why:DEC-0017
+  - why:DEC-0039
+  - why:DEC-0041

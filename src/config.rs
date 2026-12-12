@@ -774,8 +774,9 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
             .filter(|r| r.trigger.is_none())
             .collect::<Vec<_>>(),
     )?;
-    let effective =
+    let mut effective =
         crate::rules::resolve(&config.execution_points, &assignments, &loaded.rule_sets)?;
+    effective.diagnostics.extend(loaded.diagnostics);
     let versioned_rule_sets =
         effective.versioned_rule_sets(&loaded.rule_sets, loaded.rule_source.as_deref())?;
     let rule_sets = loaded.rule_sets.into_iter().map(|(_, set)| set).collect();

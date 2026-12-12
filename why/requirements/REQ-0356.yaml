@@ -4,16 +4,18 @@ area: reporting
 description: >-
   Please must prepare one batch for every rule directory in the source repository,
   including disabled rules. The batch must identify the current commit and contain
-  only the metadata covered by the canonical rule digest. Missing versions,
-  missing knowledge documents or rule files that differ from the commit must
-  fail with the affected rule identified before any batch is sent.
+  for each rule exactly the scheme 2 digest input of REQ-0352: the covered
+  fields, the parsed definition, the file manifest of the commit and the shared
+  files object. Missing versions, missing knowledge documents or rule files that
+  differ from the commit must fail with the affected rule or file identified
+  before any batch is sent.
   Both register modes must validate rule knowledge against the rule knowledge
   schema and report an invalid document with exit status 1, its path, the rule
   ID, the failing field and the reason.
 rationale: >-
-  Registration provenance ties the displayed rule version to committed source material.
+  Registration provenance ties the registered rule version to committed source material.
 decisions:
   - why:DEC-0010
-  - why:DEC-0011
-  - why:DEC-0012
   - why:DEC-0014
+  - why:DEC-0039
+  - why:DEC-0040

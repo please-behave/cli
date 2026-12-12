@@ -9,6 +9,7 @@ mod support;
 use report::Status;
 use rule_digest::RuleSource;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::{
     fs,
@@ -953,7 +954,7 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
     let check = registration_digest(project, CHECK_DIRECTORY);
     let review = registration_digest(project, REVIEW_DIRECTORY);
     let triggered = registration_digest(project, TRIGGER_DIRECTORY);
-    let set_digest = format!("v1:sha256:{}", "a".repeat(64));
+    let set_digest = format!("v2:sha256:{}", "a".repeat(64));
     for (outcomes, valid_set_receipt, code, messages) in [
         (
             json!([
@@ -1065,10 +1066,19 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
             json!({"commit": rules["commit"], "sets": [
                 {"source": REGISTRATION_REPOSITORY, "path": ".please/rule-sets", "id": "local",
                  "version": "3.1", "name": "Local checks", "description": "The local set",
-                 "knowledge": knowledge, "members": [check_member]},
+                 "knowledge": knowledge, "members": [check_member],
+                 "definition": {"id": "local", "name": "Local checks",
+                                "description": "The local set", "run_at": ["check"],
+                                "rules": ["check-fixture"]}},
                 {"source": REGISTRATION_REPOSITORY, "path": ".", "id": "shared",
                  "version": "1.4", "description": "Shared rules", "knowledge": knowledge,
-                 "members": [review_member, shared_check_member, triggered_member]},
+                 "members": [review_member, shared_check_member, triggered_member],
+                 "definition": {"id": "shared", "description": "Shared rules",
+                                "run_at": ["check"],
+                                "rules": [REVIEW_DIRECTORY,
+                                          {"id": "./.please/checks/check-fixture",
+                                           "run_at": ["pre-push"]},
+                                          CHECK_DIRECTORY, TRIGGER_DIRECTORY]}},
             ]})
         );
     }
@@ -1206,7 +1216,7 @@ fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
 }
 
 #[test]
-// @verifies REQ-0355, REQ-0356, REQ-0357: explicitly send one committed batch and process independent outcomes.
+// @verifies REQ-0355, REQ-0356, REQ-0357, REQ-0376: explicitly send one committed batch with definitions and file manifests and process independent outcomes.
 fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_versions() {
     let listener = listen();
     let root = registration_fixture();
@@ -1238,10 +1248,19 @@ fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_v
         "rules": [
             {"source": REGISTRATION_REPOSITORY, "path": CHECK_DIRECTORY, "id": "check-fixture",
              "version": "1.0", "kind": "check", "name": "Fixture check",
-             "description": "Check", "knowledge": knowledge},
+             "description": "Check", "knowledge": knowledge,
+             "definition": {"id": "check-fixture", "version": "1.0", "name": "Fixture check",
+                            "description": "Check", "enabled": false,
+                            "check": {"command": "unused-check-command",
+                                      "trigger": {"changed_files": ["src/**"]}}},
+             "files": {}, "shared_files": {}},
             {"source": REGISTRATION_REPOSITORY, "path": REVIEW_DIRECTORY, "id": "review-fixture",
              "version": "2.3", "kind": "review", "description": "Review",
-             "blocking": true, "prompt": PROMPT, "knowledge": knowledge}
+             "blocking": true, "prompt": PROMPT, "knowledge": knowledge,
+             "definition": {"id": "review-fixture", "version": "2.3", "description": "Review",
+                            "review": {"prompt": "prompt.md"}},
+             "files": {"prompt.md": format!("sha256:{:x}", Sha256::digest(PROMPT))},
+             "shared_files": {}}
         ]
     });
     for state in ["created", "unchanged"] {
@@ -1286,7 +1305,7 @@ fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_v
 }
 
 #[test]
-// @verifies REQ-0356: any missing metadata or dirty rule input blocks the complete request.
+// @verifies REQ-0356, REQ-0376: any missing metadata or dirty rule input, including a covered file, blocks the complete request.
 fn rejects_missing_metadata_and_changes_before_sending() {
     let listener = listen();
     let url = gateway_url(&listener);

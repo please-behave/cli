@@ -36,8 +36,9 @@ network Git origin for a local Rule and the normalized configured Git selector
 for an imported Rule. With GitHub OIDC configured, a local Rule instead uses
 the same lowercase repository identity as delivery, including any
 `publish.repository` override. `version` records the rule owner's declared string.
-`digest` records the canonical rule digest when it can be computed from the
-source definition, prompt and knowledge document. A digest requires both a
+`digest` records the canonical scheme 2 rule digest when it can be computed
+from the source definition, prompt, knowledge document and the tracked files
+of the rule directory with their working-tree content. A digest requires both a
 source and a version. A rule with neither a normalizable source nor a declared
 version omits `rule_metadata`. Plans produced before this extension may omit it.
 These fields leave the run-scoped `id` and its references in their existing form.

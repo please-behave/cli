@@ -1,0 +1,23 @@
+id: REQ-0376
+name: Rule Digests Cover the Tracked Files of the Rule Directory
+area: rules
+description: >-
+  The file manifest of a rule digest must map every Git-tracked file of the
+  rule directory except rule.toml and rule.yaml, relative to the directory and
+  slash-separated, to `sha256:` and the lowercase hexadecimal SHA-256 of its
+  content. Content that is valid UTF-8 must be hashed with CRLF and CR replaced
+  by LF, other content as raw bytes. Files below a subdirectory that is itself a
+  rule or Rule Set directory must be excluded; modes, timestamps and empty
+  directories must not count. A symbolic link or other non-regular entry among
+  the covered files must leave the rule without a digest. Registration must use
+  the files of the commit, an imported rule the snapshot of its pinned commit
+  and a local run the files Git tracks with their working-tree content, so an
+  untracked file has no effect. The manifest must stay within the snapshot
+  bounds of imports and the ledger's limit of 4,096 paths of at most 256
+  characters.
+rationale: >-
+  A changed script, reference file or test yields a different digest, so a
+  result cannot verify against a registration whose logic it did not run, and
+  rule authors maintain no file list.
+decisions:
+  - why:DEC-0040

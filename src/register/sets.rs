@@ -30,6 +30,7 @@ pub(super) struct Set<'a> {
     name: Option<String>,
     description: String,
     knowledge: Value,
+    definition: Value,
     members: Vec<SetMember<'a>>,
 }
 
@@ -130,6 +131,11 @@ fn prepare_set<'a>(
 ) -> Result<Set<'a>> {
     let definition = committed_text(root, path, MAX_METADATA_BYTES, tree)?;
     let set: config::RuleSet = discovery::parse_document(&definition, path)?;
+    let mut definition = rule_digest::definition(&definition, path)?;
+    if let Value::Object(members) = &mut definition {
+        // The set carries its version separately (ledger:CON-0009).
+        members.remove("version");
+    }
     rules::name(&set.id)?;
     discovery::validate_rule_set_name(&set, path)?;
     let version = discovery::rule_set_version(&set, path)?
@@ -181,6 +187,7 @@ fn prepare_set<'a>(
         name: set.name,
         description: set.description,
         knowledge,
+        definition,
         members,
     })
 }

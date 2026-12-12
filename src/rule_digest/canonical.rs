@@ -4,18 +4,19 @@ use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// Calculate the version 1 rule digest. Reject unsupported knowledge values
-/// and object keys that collide after line ending normalization.
+/// Calculate the scheme 2 rule digest. Reject unsupported values and object
+/// keys that collide after line ending normalization.
 pub(super) fn digest(input: Value) -> Result<String> {
     let canonical = canonicalize(input)?;
     let bytes = serde_json::to_vec(&canonical)?;
-    Ok(format!("v1:sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("v2:sha256:{:x}", Sha256::digest(bytes)))
 }
 
 fn canonicalize(value: Value) -> Result<Value> {
     match value {
         Value::String(string) => Ok(Value::String(normalize_line_endings(&string))),
         Value::Bool(_) => Ok(value),
+        Value::Number(ref number) if number.is_i64() => Ok(value),
         Value::Array(items) => Ok(Value::Array(
             items.into_iter().map(canonicalize).collect::<Result<_>>()?,
         )),
@@ -32,7 +33,9 @@ fn canonicalize(value: Value) -> Result<Value> {
             }
             Ok(Value::Object(sorted.into_iter().collect()))
         }
-        Value::Null | Value::Number(_) => bail!("rule digest input cannot contain null or numbers"),
+        Value::Null | Value::Number(_) => {
+            bail!("rule digest input cannot contain null, floats or integers beyond 64 bits")
+        }
     }
 }
 
