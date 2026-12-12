@@ -119,9 +119,23 @@ fn exchange_delivery(
     endpoint: &'static str,
     reply: impl FnOnce(&Value) -> Vec<u8> + Send + 'static,
 ) -> (Output, Value) {
+    exchange_delivery_with_headers(listener, root, status, "", command, endpoint, reply)
+}
+
+fn exchange_delivery_with_headers(
+    listener: &TcpListener,
+    root: &Path,
+    status: u16,
+    headers: &'static str,
+    command: &[&str],
+    endpoint: &'static str,
+    reply: impl FnOnce(&Value) -> Vec<u8> + Send + 'static,
+) -> (Output, Value) {
     let server = listener.try_clone().unwrap();
     server.set_nonblocking(true).unwrap();
-    let request = thread::spawn(move || answer_delivery(&server, status, endpoint, TOKEN, reply));
+    let request = thread::spawn(move || {
+        answer_with_headers(&server, status, headers, endpoint, TOKEN, reply)
+    });
     let output = mock_delivery(root, command, &gateway_url(listener));
     let body = request
         .join()
@@ -292,6 +306,17 @@ fn answer_delivery(
     credential: &str,
     reply: impl FnOnce(&Value) -> Vec<u8>,
 ) -> Value {
+    answer_with_headers(server, status, "", endpoint, credential, reply)
+}
+
+fn answer_with_headers(
+    server: &TcpListener,
+    status: u16,
+    extra_headers: &str,
+    endpoint: &str,
+    credential: &str,
+    reply: impl FnOnce(&Value) -> Vec<u8>,
+) -> Value {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut stream = loop {
         match server.accept() {
@@ -342,7 +367,7 @@ fn answer_delivery(
     );
     write!(
         stream,
-        "HTTP/1.1 {status} Test\r\n{redirect}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} Test\r\n{redirect}{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
         response_body.len()
     )
     .unwrap();
@@ -2233,4 +2258,197 @@ fn reports_delivery_failures_without_exposing_credentials() {
     let output = mock_delivery(root.path(), &["publish"], &url);
     assert_output(&output, 2, "could not reach the attestation gateway");
     assert_eq!(fs::read(&path).unwrap(), saved);
+}
+
+const REQUEST_ID: &str = "0b9d6f2e-5c1a-4e7b-9a3d-8f1c2e4d6a70";
+
+struct Command {
+    root: TempDir,
+    args: Vec<&'static str>,
+    endpoint: &'static str,
+    receipt: Value,
+}
+
+fn gateway_commands() -> Vec<Command> {
+    let published = fixture(Some("fixture.example/owner/repo"));
+    support::commit_all(published.path());
+    run(published.path(), 0);
+    let recorded = fixture(Some("fixture.example/owner/repo"));
+    support::commit_all(recorded.path());
+    vec![
+        Command {
+            root: published,
+            args: vec!["publish"],
+            endpoint: "/v1/attestations",
+            receipt: json!({}),
+        },
+        Command {
+            root: registration_fixture(),
+            args: vec!["register"],
+            endpoint: "/v1/rule-registrations",
+            receipt: json!({"outcomes": []}),
+        },
+        Command {
+            root: recorded,
+            args: vec!["record", "release", "--version", "1.0"],
+            endpoint: "/v1/facts/releases",
+            receipt: json!({"outcome": "bogus"}),
+        },
+    ]
+}
+
+fn stderr_of(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+// @verifies REQ-0375: a valid reason and request ID end the diagnostic of every gateway command; other header values are ignored.
+fn diagnostics_end_with_the_gateway_reason_and_request_id() {
+    let listener = listen();
+    let long_reason: &'static str =
+        Box::leak(format!("X-Reason: a{}\r\n", "b".repeat(64)).into_boxed_str());
+    let hostile_value: &'static str = Box::leak(
+        format!(
+            "X-Reason: http://evil.example/{KEY}\r\nX-Request-Id: {}\r\n",
+            "9".repeat(5000)
+        )
+        .into_boxed_str(),
+    );
+    let cases: [(u16, &'static str, String); 10] = [
+        (
+            403,
+            "X-Reason: key_revoked\r\nX-Request-Id: 0b9d6f2e-5c1a-4e7b-9a3d-8f1c2e4d6a70\r\n",
+            format!(" (reason=key_revoked request_id={REQUEST_ID})"),
+        ),
+        (
+            403,
+            "X-Reason: key_revoked\r\n",
+            " (reason=key_revoked)".into(),
+        ),
+        (
+            401,
+            "X-Request-Id: 0B9D6F2E-5C1A-4E7B-9A3D-8F1C2E4D6A70\r\n",
+            " (reason=unauthorized request_id=0B9D6F2E-5C1A-4E7B-9A3D-8F1C2E4D6A70)".into(),
+        ),
+        (
+            403,
+            "X-Reason: Key-Revoked\r\n",
+            " (reason=gateway_rejected)".into(),
+        ),
+        (
+            403,
+            "X-Reason: 1key\r\n",
+            " (reason=gateway_rejected)".into(),
+        ),
+        (
+            403,
+            "X-Reason: one\r\nX-Reason: two\r\n",
+            " (reason=gateway_rejected)".into(),
+        ),
+        (403, long_reason, " (reason=gateway_rejected)".into()),
+        (
+            503,
+            "X-Request-Id: 0b9d6f2e-5c1a-4e7b-9a3d-8f1c2e4d6a70\r\nX-Request-Id: 0b9d6f2e-5c1a-4e7b-9a3d-8f1c2e4d6a70\r\n",
+            " (reason=gateway_error)".into(),
+        ),
+        (
+            503,
+            "X-Request-Id: not-a-uuid\r\n",
+            " (reason=gateway_error)".into(),
+        ),
+        (503, hostile_value, " (reason=gateway_error)".into()),
+    ];
+    for command in gateway_commands() {
+        for (status, headers, suffix) in &cases {
+            let (output, _) = exchange_delivery_with_headers(
+                &listener,
+                command.root.path(),
+                *status,
+                headers,
+                &command.args,
+                command.endpoint,
+                |_| vec![],
+            );
+            let stderr = stderr_of(&output);
+            assert_eq!(output.status.code(), Some(2), "{output:?}");
+            assert!(
+                stderr.trim_end().ends_with(suffix),
+                "{} {stderr}",
+                command.endpoint
+            );
+            for forbidden in ["evil.example", "99999", KEY, TOKEN] {
+                assert!(!stderr.contains(forbidden), "{stderr}");
+            }
+        }
+    }
+}
+
+#[test]
+// @verifies REQ-0375: without a valid header the CLI classifies by status, invalid receipt or transport failure.
+fn diagnostics_fall_back_to_the_codes_of_the_cli() {
+    let listener = listen();
+    for command in gateway_commands() {
+        for (status, code) in [
+            (401, "unauthorized"),
+            (400, "gateway_rejected"),
+            (429, "gateway_rejected"),
+            (502, "gateway_error"),
+        ] {
+            let (output, _) = exchange_delivery(
+                &listener,
+                command.root.path(),
+                status,
+                &command.args,
+                command.endpoint,
+                |_| vec![],
+            );
+            let stderr = stderr_of(&output);
+            assert_eq!(output.status.code(), Some(2), "{output:?}");
+            assert!(
+                stderr.trim_end().ends_with(&format!(" (reason={code})")),
+                "{stderr}"
+            );
+            assert!(!stderr.contains("request_id"), "{stderr}");
+        }
+        if command.args[0] != "publish" {
+            let receipt = command.receipt.clone();
+            let (output, _) = exchange_delivery_with_headers(
+                &listener,
+                command.root.path(),
+                if command.args[0] == "record" {
+                    201
+                } else {
+                    200
+                },
+                "X-Request-Id: 0b9d6f2e-5c1a-4e7b-9a3d-8f1c2e4d6a70\r\n",
+                &command.args,
+                command.endpoint,
+                move |_| serde_json::to_vec(&receipt).unwrap(),
+            );
+            let stderr = stderr_of(&output);
+            assert_eq!(output.status.code(), Some(2), "{output:?}");
+            assert!(
+                stderr.contains("invalid receipt")
+                    && stderr.trim_end().ends_with(&format!(
+                        " (reason=invalid_receipt request_id={REQUEST_ID})"
+                    )),
+                "{stderr}"
+            );
+        }
+    }
+    let url = gateway_url(&listener);
+    drop(listener);
+    for command in gateway_commands() {
+        let output = mock_delivery(command.root.path(), &command.args, &url);
+        let stderr = stderr_of(&output);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            stderr.trim_end().ends_with(" (reason=gateway_unreachable)"),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("request_id") && !stderr.contains(&url),
+            "{stderr}"
+        );
+    }
 }

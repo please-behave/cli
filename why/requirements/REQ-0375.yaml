@@ -1,0 +1,18 @@
+id: REQ-0375
+name: Gateway Diagnostics Carry the Reason and Request ID
+area: reporting
+description: >-
+  Every diagnostic that results from an exchange with the gateway must end
+  with a reason code and, when the response carries exactly one valid request
+  ID, that ID. The reason must be the valid X-Reason response header of the
+  gateway and otherwise a code of the CLI that classifies the failure by
+  status, receipt or transport. One function must build the suffix, and nothing
+  else from a response may be echoed. Outcomes reported for single items and
+  errors that arise before a request must not carry it. The sentence and the
+  exit status must not change.
+rationale: >-
+  Operators can find the matching gateway log line of a failed workflow and
+  tell failures apart by a stable identifier, while hostile responses still
+  cannot reach the output.
+decisions:
+  - why:DEC-0038

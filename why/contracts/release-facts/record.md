@@ -28,6 +28,33 @@ The receipt must be a JSON object of at most 1 KiB with exactly the documented o
 An absent, malformed or inconsistent receipt fails with exit status 2.
 Invalid arguments, an unresolved `HEAD` when required, missing configuration
 or credentials, gateway rejection and transport failures also exit 2.
-Gateway rejections and transport failures have distinct diagnostics. The
+Gateway rejections and transport failures have distinct diagnostics that end
+with the [diagnostic suffix](#diagnostic-suffix). The
 command follows no redirects and diagnostics omit credentials, response
 bodies and URL details beyond the origin.
+
+## Diagnostic suffix
+
+Every diagnostic of `please publish`, `please register` and `please record`
+that results from an exchange with the gateway ends with ` (reason=<code>)` or
+` (reason=<code> request_id=<uuid>)`. The sentence in front of it and the exit
+status do not change. Outcomes that the receipt reports for single items and
+errors that arise before a request is sent carry no suffix. The Action parses
+this text format.
+
+The code is the value of the response header `X-Reason` when the response
+carries exactly one such header and its value consists of lowercase letters,
+digits and underscores, starts with a letter and has at most 64 characters.
+Otherwise the CLI uses its own code:
+
+| Code | Cause |
+| --- | --- |
+| `gateway_unreachable` | No answer or an unreadable answer. |
+| `unauthorized` | Status 401. |
+| `gateway_rejected` | Any other 4xx status. |
+| `invalid_receipt` | An answer that the receipt validation refuses. |
+| `gateway_error` | Any other status. |
+
+The suffix adds `request_id` only when the response carries exactly one
+`X-Request-Id` that is a UUID in hyphenated hexadecimal form. A transport failure
+has no request ID. Nothing else from a response is echoed.

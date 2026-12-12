@@ -12,6 +12,7 @@ scope:
   - Reports the release version and commit and validates the release fact receipt.
   - Reports deployed versions or commits and validates the deployment fact response.
   - Authenticates the request and maps the delivery outcome to a diagnostic.
+  - Ends each diagnostic of a gateway exchange with its reason code and request ID.
 out_of_scope:
   - description: Calculating and persisting the verification verdict.
     owner: COMP-0014
@@ -55,3 +56,4 @@ requirements:
   - REQ-0369
   - REQ-0371
   - REQ-0372
+  - REQ-0375

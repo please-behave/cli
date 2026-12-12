@@ -235,7 +235,8 @@ in diagnostics or logs.
 
 Delivery succeeds on HTTP 201 and reports credential rejection, rate
 limiting, document rejection, other gateway responses and transport failures
-distinctly. Both paths preserve the report and its verdict and follow no
+distinctly, each ending with the
+[diagnostic suffix](../release-facts/record.md#diagnostic-suffix). Both paths preserve the report and its verdict and follow no
 redirects. Automatic delivery uses a three-second timeout per request and
 never retries. A missing origin or credential, a rejected request or a
 transport failure produces a warning and preserves the run's exit status.

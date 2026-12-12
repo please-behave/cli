@@ -24,6 +24,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BATCH_RULES: usize = 100;
 const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RECEIPT_BYTES: u64 = 16 * 1024;
+const INVALID_RECEIPT: &str = "registration gateway returned an invalid receipt";
 
 #[derive(Serialize)]
 struct Batch<'a> {
@@ -119,13 +120,13 @@ pub(crate) fn send_with_authorization(
     let authorization = authorize(&endpoint)?;
     let mut rules_failed = false;
     if !members.is_empty() {
-        let receipt = post(
+        let (receipt, exchange) = post(
             endpoint,
             authorization.clone(),
             &rules_body,
             MAX_RECEIPT_BYTES,
         )?;
-        rules_failed = report_rules(&members, receipt, &mut show)?;
+        rules_failed = report_rules(&members, receipt, &exchange, &mut show)?;
     }
     let mut sets_failed = false;
     if !sets.is_empty() {
@@ -164,12 +165,12 @@ fn batch_body(batch: &impl Serialize) -> Result<Vec<u8>> {
 fn report_rules(
     members: &BTreeMap<PathBuf, sets::Member>,
     receipt: Receipt,
+    exchange: &gateway::Exchange,
     show: &mut impl FnMut(&str),
 ) -> Result<bool> {
-    ensure!(
-        receipt.outcomes.len() == members.len(),
-        "registration gateway returned an invalid receipt"
-    );
+    if receipt.outcomes.len() != members.len() {
+        return Err(exchange.invalid_receipt(INVALID_RECEIPT));
+    }
     let mut failed = false;
     for (rule, outcome) in members.values().zip(receipt.outcomes) {
         let label = rule.label();
@@ -384,14 +385,18 @@ fn post<T: serde::de::DeserializeOwned>(
     authorization: HeaderValue,
     body: &[u8],
     receipt_limit: u64,
-) -> Result<T> {
+) -> Result<(T, gateway::Exchange)> {
     let response = gateway::post(endpoint, authorization, body, "registration")?;
-    match response.status().as_u16() {
-        200 => {}
-        401 | 403 => bail!("registration gateway rejected the API credentials"),
-        429 => bail!("registration gateway rate limit exceeded"),
-        400 | 413 => bail!("registration gateway rejected the registration document"),
-        status => bail!("registration gateway error (HTTP {status})"),
+    let exchange = gateway::Exchange::of(&response);
+    let rejection = match response.status().as_u16() {
+        200 => None,
+        401 | 403 => Some("registration gateway rejected the API credentials".to_owned()),
+        429 => Some("registration gateway rate limit exceeded".to_owned()),
+        400 | 413 => Some("registration gateway rejected the registration document".to_owned()),
+        status => Some(format!("registration gateway error (HTTP {status})")),
+    };
+    if let Some(sentence) = rejection {
+        return Err(exchange.failure(&sentence));
     }
     let mut body = Vec::new();
     response
@@ -399,11 +404,11 @@ fn post<T: serde::de::DeserializeOwned>(
         .into_reader()
         .take(receipt_limit + 1)
         .read_to_end(&mut body)
-        .map_err(|_| anyhow::anyhow!("could not receive the registration gateway response"))?;
-    ensure!(
-        body.len() as u64 <= receipt_limit,
-        "registration gateway returned an invalid receipt"
-    );
-    serde_json::from_slice(&body)
-        .map_err(|_| anyhow::anyhow!("registration gateway returned an invalid receipt"))
+        .map_err(|_| gateway::unreachable("could not receive the registration gateway response"))?;
+    if body.len() as u64 > receipt_limit {
+        return Err(exchange.invalid_receipt(INVALID_RECEIPT));
+    }
+    let receipt =
+        serde_json::from_slice(&body).map_err(|_| exchange.invalid_receipt(INVALID_RECEIPT))?;
+    Ok((receipt, exchange))
 }

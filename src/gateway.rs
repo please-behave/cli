@@ -7,7 +7,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use std::{path::Path, time::Duration};
-use ureq::http::{HeaderValue, Uri};
+use ureq::http::{HeaderMap, HeaderValue, Response, Uri};
 
 pub(crate) const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -115,6 +115,90 @@ pub(crate) fn post_with_timeout(
         .header("Content-Type", "application/json")
         .send(body)
         .map_err(|_| {
-            anyhow::anyhow!("could not reach the {destination} gateway or receive its response")
+            unreachable(&format!(
+                "could not reach the {destination} gateway or receive its response"
+            ))
+        })
+}
+
+/// What a diagnostic may echo from a gateway response: a reason code and a request ID.
+pub(crate) struct Exchange {
+    status: u16,
+    reason: Option<String>,
+    request_id: Option<String>,
+}
+
+impl Exchange {
+    pub(crate) fn of(response: &Response<ureq::Body>) -> Self {
+        let headers = response.headers();
+        Self {
+            status: response.status().as_u16(),
+            reason: single_header(headers, "x-reason")
+                .filter(|value| is_reason(value))
+                .map(str::to_owned),
+            request_id: single_header(headers, "x-request-id")
+                .filter(|value| is_uuid(value))
+                .map(str::to_owned),
+        }
+    }
+
+    pub(crate) fn failure(&self, sentence: &str) -> anyhow::Error {
+        let fallback = match self.status {
+            401 => "unauthorized",
+            400..=499 => "gateway_rejected",
+            _ => "gateway_error",
+        };
+        self.diagnostic(sentence, fallback)
+    }
+
+    pub(crate) fn invalid_receipt(&self, sentence: &str) -> anyhow::Error {
+        self.diagnostic(sentence, "invalid_receipt")
+    }
+
+    fn diagnostic(&self, sentence: &str, fallback: &str) -> anyhow::Error {
+        diagnostic(
+            sentence,
+            self.reason.as_deref().unwrap_or(fallback),
+            self.request_id.as_deref(),
+        )
+    }
+}
+
+pub(crate) fn unreachable(sentence: &str) -> anyhow::Error {
+    diagnostic(sentence, "gateway_unreachable", None)
+}
+
+fn diagnostic(sentence: &str, reason: &str, request_id: Option<&str>) -> anyhow::Error {
+    match request_id {
+        Some(id) => anyhow::anyhow!("{sentence} (reason={reason} request_id={id})"),
+        None => anyhow::anyhow!("{sentence} (reason={reason})"),
+    }
+}
+
+fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.to_str().ok()
+}
+
+fn is_reason(value: &str) -> bool {
+    value.len() <= 64
+        && value.starts_with(|first: char| first.is_ascii_lowercase())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn is_uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
         })
 }

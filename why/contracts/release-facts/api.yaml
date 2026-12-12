@@ -10,6 +10,7 @@ contracts:
       - REQ-0358
       - REQ-0364
       - REQ-0365
+      - REQ-0375
   - id: CON-0016
     name: Deployment Fact Command
     document: deployment.md

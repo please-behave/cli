@@ -92,22 +92,25 @@ pub(crate) fn release_with_authorization(
     let authorization = authorize(&endpoint)?;
     let response = gateway::post(endpoint, authorization, &body, "release fact")?;
     let status = response.status().as_u16();
-    match status {
-        200 | 201 | 409 => {}
-        401 | 403 => {
-            bail!("release fact gateway rejected the credentials or repository authorization")
-        }
-        429 => bail!("release fact gateway rate limit exceeded"),
-        400 | 413 => bail!("release fact gateway rejected the release document"),
-        _ => bail!("release fact gateway error (HTTP {status})"),
+    let exchange = gateway::Exchange::of(&response);
+    let rejection = match status {
+        200 | 201 | 409 => None,
+        401 | 403 => Some(
+            "release fact gateway rejected the credentials or repository authorization".to_owned(),
+        ),
+        429 => Some("release fact gateway rate limit exceeded".to_owned()),
+        400 | 413 => Some("release fact gateway rejected the release document".to_owned()),
+        _ => Some(format!("release fact gateway error (HTTP {status})")),
+    };
+    if let Some(sentence) = rejection {
+        return Err(exchange.failure(&sentence));
     }
 
-    let invalid_receipt = "release fact gateway returned an invalid receipt";
-    match (status, read_outcome(response, "release fact")?) {
+    match (status, read_outcome(response, &exchange, "release fact")?) {
         (201, Outcome::Created) => Ok("Release recorded."),
         (200, Outcome::Unchanged) => Ok("Release already known."),
         (409, Outcome::Conflict) => bail!("Release version conflicts with a recorded commit."),
-        _ => bail!("{invalid_receipt}"),
+        _ => Err(exchange.invalid_receipt("release fact gateway returned an invalid receipt")),
     }
 }
 
@@ -176,44 +179,69 @@ pub(crate) fn deployment_with_authorization(
     let authorization = authorize(&endpoint)?;
     let response = gateway::post(endpoint, authorization, &body, "deployment fact")?;
     let status = response.status().as_u16();
-    match status {
-        200 | 201 => match (status, read_outcome(response, "deployment fact")?) {
-            (201, Outcome::Created) => Ok("Deployment recorded."),
-            (200, Outcome::Unchanged) => Ok("Deployment unchanged."),
-            _ => bail!("deployment fact gateway returned an invalid receipt"),
-        },
-        400 => {
-            if read_receipt(response, "deployment fact")?.is_empty() {
-                bail!("Deployment target is unknown to the gateway for the authenticated sender.");
-            }
-            bail!("deployment fact gateway rejected the deployment document");
+    let exchange = gateway::Exchange::of(&response);
+    let sentence = match status {
+        200 | 201 => {
+            return match (
+                status,
+                read_outcome(response, &exchange, "deployment fact")?,
+            ) {
+                (201, Outcome::Created) => Ok("Deployment recorded."),
+                (200, Outcome::Unchanged) => Ok("Deployment unchanged."),
+                _ => {
+                    Err(exchange
+                        .invalid_receipt("deployment fact gateway returned an invalid receipt"))
+                }
+            };
         }
-        401 | 403 => bail!("deployment fact gateway rejected the credentials or authorization"),
-        413 => bail!("deployment fact gateway rejected the deployment document"),
-        429 => bail!("deployment fact gateway rate limit exceeded"),
-        _ => bail!("deployment fact gateway error (HTTP {status})"),
-    }
+        400 => {
+            if read_receipt(response, &exchange, "deployment fact")?.is_empty() {
+                "Deployment target is unknown to the gateway for the authenticated sender."
+            } else {
+                "deployment fact gateway rejected the deployment document"
+            }
+        }
+        401 | 403 => "deployment fact gateway rejected the credentials or authorization",
+        413 => "deployment fact gateway rejected the deployment document",
+        429 => "deployment fact gateway rate limit exceeded",
+        _ => {
+            return Err(exchange.failure(&format!("deployment fact gateway error (HTTP {status})")));
+        }
+    };
+    Err(exchange.failure(sentence))
 }
 
-fn read_outcome(response: Response<ureq::Body>, fact: &str) -> Result<Outcome> {
-    let body = read_receipt(response, fact)?;
-    let receipt: Receipt = serde_json::from_slice(&body)
-        .map_err(|_| anyhow::anyhow!("{fact} gateway returned an invalid receipt"))?;
+fn read_outcome(
+    response: Response<ureq::Body>,
+    exchange: &gateway::Exchange,
+    fact: &str,
+) -> Result<Outcome> {
+    let body = read_receipt(response, exchange, fact)?;
+    let receipt: Receipt = serde_json::from_slice(&body).map_err(|_| {
+        exchange.invalid_receipt(&format!("{fact} gateway returned an invalid receipt"))
+    })?;
     Ok(receipt.outcome)
 }
 
-fn read_receipt(response: Response<ureq::Body>, fact: &str) -> Result<Vec<u8>> {
+fn read_receipt(
+    response: Response<ureq::Body>,
+    exchange: &gateway::Exchange,
+    fact: &str,
+) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     response
         .into_body()
         .into_reader()
         .take(MAX_RECEIPT_BYTES + 1)
         .read_to_end(&mut body)
-        .map_err(|_| anyhow::anyhow!("could not receive the {fact} gateway response"))?;
-    ensure!(
-        body.len() as u64 <= MAX_RECEIPT_BYTES,
-        "{fact} gateway returned an invalid receipt"
-    );
+        .map_err(|_| {
+            gateway::unreachable(&format!("could not receive the {fact} gateway response"))
+        })?;
+    if body.len() as u64 > MAX_RECEIPT_BYTES {
+        return Err(
+            exchange.invalid_receipt(&format!("{fact} gateway returned an invalid receipt"))
+        );
+    }
     Ok(body)
 }
 

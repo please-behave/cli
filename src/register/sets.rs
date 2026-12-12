@@ -1,4 +1,4 @@
-use super::{committed_text, post};
+use super::{INVALID_RECEIPT, committed_text, post};
 use crate::{config, discovery, limits::MAX_METADATA_BYTES, rule_digest, rules};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,6 @@ const LOCAL_SETS: &str = ".please/rule-sets";
 const MAX_BATCH_SETS: usize = 100;
 const MAX_MEMBER_POINTS: usize = 64;
 const MAX_RECEIPT_BYTES: u64 = 2 * 1024 * 1024;
-const INVALID_RECEIPT: &str = "registration gateway returned an invalid receipt";
 
 #[derive(Serialize)]
 pub(super) struct Batch<'a> {
@@ -264,25 +263,30 @@ pub(super) fn send(
     sets: &[Set<'_>],
     show: &mut impl FnMut(&str),
 ) -> Result<bool> {
-    let receipt: Receipt = post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
-    ensure!(receipt.outcomes.len() == sets.len(), "{INVALID_RECEIPT}");
+    let (receipt, exchange): (Receipt, _) = post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
+    let invalid_receipt = || exchange.invalid_receipt(INVALID_RECEIPT);
+    if receipt.outcomes.len() != sets.len() {
+        return Err(invalid_receipt());
+    }
     for (set, outcome) in sets.iter().zip(&receipt.outcomes) {
         match outcome {
             Outcome::Created { digest }
             | Outcome::Unchanged { digest }
             | Outcome::Conflict { digest } => {
-                ensure!(rule_digest::valid_digest(digest), "{INVALID_RECEIPT}");
+                if !rule_digest::valid_digest(digest) {
+                    return Err(invalid_receipt());
+                }
             }
             Outcome::InvalidMembers { failures } => {
                 let mut indices = BTreeSet::new();
-                ensure!(
-                    !failures.is_empty()
-                        && failures.iter().all(|failure| {
-                            failure.member_index < set.members.len()
-                                && indices.insert(failure.member_index)
-                        }),
-                    "{INVALID_RECEIPT}"
-                );
+                if failures.is_empty()
+                    || !failures.iter().all(|failure| {
+                        failure.member_index < set.members.len()
+                            && indices.insert(failure.member_index)
+                    })
+                {
+                    return Err(invalid_receipt());
+                }
             }
         }
     }

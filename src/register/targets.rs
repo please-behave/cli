@@ -1,5 +1,5 @@
 use crate::config::DeploymentTarget;
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use ureq::http::{HeaderValue, Uri};
 
@@ -41,16 +41,17 @@ pub(super) fn send(
     targets: &[DeploymentTarget],
     show: &mut impl FnMut(&str),
 ) -> Result<()> {
-    let receipt: Receipt = super::post(endpoint, authorization, body, super::MAX_RECEIPT_BYTES)?;
-    ensure!(
-        receipt.outcomes.len() == targets.len()
-            && receipt
-                .outcomes
-                .iter()
-                .zip(targets)
-                .all(|(outcome, target)| outcome.name == target.name),
-        "registration gateway returned an invalid receipt"
-    );
+    let (receipt, exchange): (Receipt, _) =
+        super::post(endpoint, authorization, body, super::MAX_RECEIPT_BYTES)?;
+    if receipt.outcomes.len() != targets.len()
+        || !receipt
+            .outcomes
+            .iter()
+            .zip(targets)
+            .all(|(outcome, target)| outcome.name == target.name)
+    {
+        return Err(exchange.invalid_receipt(super::INVALID_RECEIPT));
+    }
     for outcome in receipt.outcomes {
         let state = match outcome.outcome {
             State::Created => "created",

@@ -6,7 +6,7 @@ use crate::{
     rule_digest::RuleMetadata,
     rules::RuleSetIdentity,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
 use ureq::http::{HeaderValue, Uri};
@@ -221,12 +221,13 @@ pub fn send_commit_link(root: &Path, run_ids: &[String]) -> Result<()> {
         "commit link",
         HOOK_DELIVERY_TIMEOUT,
     )?;
-    ensure!(
-        response.status().as_u16() == 201,
-        "commit link gateway rejected the request (HTTP {})",
-        response.status().as_u16()
-    );
-    Ok(())
+    let status = response.status().as_u16();
+    if status == 201 {
+        return Ok(());
+    }
+    Err(gateway::Exchange::of(&response).failure(&format!(
+        "commit link gateway rejected the request (HTTP {status})"
+    )))
 }
 
 pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
@@ -330,11 +331,12 @@ fn deliver(
 
     let response =
         gateway::post_with_timeout(endpoint, authorization, &body, "attestation", timeout)?;
-    match response.status().as_u16() {
-        201 => Ok(()),
-        401 | 403 => bail!("attestation gateway rejected the API credentials"),
-        429 => bail!("attestation gateway rate limit exceeded"),
-        400 | 413 => bail!("attestation gateway rejected the attestation document"),
-        status => bail!("attestation gateway error (HTTP {status})"),
-    }
+    let sentence = match response.status().as_u16() {
+        201 => return Ok(()),
+        401 | 403 => "attestation gateway rejected the API credentials".to_owned(),
+        429 => "attestation gateway rate limit exceeded".to_owned(),
+        400 | 413 => "attestation gateway rejected the attestation document".to_owned(),
+        status => format!("attestation gateway error (HTTP {status})"),
+    };
+    Err(gateway::Exchange::of(&response).failure(&sentence))
 }

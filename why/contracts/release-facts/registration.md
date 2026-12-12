@@ -45,7 +45,8 @@ conflict reports that content changed without a new version, and the original
 registration remains stored. Other outcomes retain their independent meaning.
 The exit status is 0 when every outcome succeeds and 2 for a conflict, digest
 mismatch, invalid receipt, gateway rejection, transport failure or invalid local
-input. Gateway rejections and transport failures have distinct diagnostics.
+input. Gateway rejections and transport failures have distinct diagnostics that end
+with the [diagnostic suffix](record.md#diagnostic-suffix).
 
 ## Rule Sets
 
