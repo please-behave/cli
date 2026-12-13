@@ -1,0 +1,16 @@
+id: REQ-0380
+name: Registration Delivers Policies And Checks Their Digests
+area: reporting
+description: >-
+  Register must send one nonempty policy batch after any rule, Rule Set and
+  deployment target batches. Entries must identify the source, directory,
+  commit and version with the parsed policy document. Register must report
+  each created, unchanged or conflict outcome and compare the returned digest
+  with the canonical ledger digest of the submitted document. Conflicts,
+  mismatches, invalid receipts and rejected requests must fail with status 2.
+  Dry-run must validate the documents without authentication or delivery.
+rationale: >-
+  Policy owners can identify which versions were registered and detect a
+  version conflict or a disagreement over the registered content.
+decisions:
+  - why:DEC-0044

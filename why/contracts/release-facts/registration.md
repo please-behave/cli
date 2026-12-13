@@ -1,7 +1,7 @@
-# Rule, Rule Set and deployment target registration
+# Rule, Rule Set, deployment target and policy registration
 
-`please register --gateway-url <URL>` registers committed rule and Rule Set versions
-and configured deployment targets from the root of their Git working tree. The
+`please register --gateway-url <URL>` registers committed rule, Rule Set and
+policy versions and configured deployment targets from the root of their Git working tree. The
 owner invokes it from CI. It has no execution point or Git hook and runs independently
 of verification and attestation publication (why:DEC-0012).
 
@@ -17,7 +17,7 @@ for each rule and set before computing any rule digest. The gateway requires the
 the workflow's repository.
 
 `please register --dry-run` prepares and validates the same registration
-documents as delivery, including the target batch. It requires no gateway URL
+documents as delivery. It requires no gateway URL
 or OIDC token and sends no requests. It exits with status 0 when preparation
 succeeds.
 
@@ -106,3 +106,27 @@ preserves the original description. Invalid declarations, invalid receipts,
 gateway rejection and transport failure exit with status 2. Outcome failures
 reported in earlier valid receipts still cause exit status 2 after target
 delivery. A failed request or invalid receipt stops delivery of later batches.
+
+## Governance policies
+
+The command discovers every [policy document](../configuration/policy.md) in
+the current Git commit. It verifies the local file bytes against the committed
+regular blob and rejects staged or unstaged changes to that file before any
+delivery. If project configuration is absent, only the policy batch is
+prepared and the source comes from the normalized network Git remote named
+`origin`. With project configuration, `[publish]` and its repository override
+apply as for rules and Rule Sets.
+
+The command sends one nonempty policy batch in repository-relative path order
+after the rule, Rule Set and deployment target batches. Each entry supplies
+the source, directory (`.` at the repository root), commit, declared version
+and complete parsed document. The
+[gateway contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/policy-registration.md)
+defines the request and derives the branch from the verified GitHub OIDC token.
+
+The command prints `created`, `unchanged` or `conflict` with the version and
+directory for each outcome. It compares every receipt digest with its own
+[canonical policy digest](https://github.com/please-behave/ledger/blob/main/why/contracts/rule-digest/policy-digest.md).
+A conflict, digest mismatch, invalid receipt, rejected request, transport
+failure or invalid local policy input exits with status 2. Earlier outcome
+failures in valid receipts still cause status 2 after policy delivery.

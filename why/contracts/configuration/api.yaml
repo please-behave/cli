@@ -98,3 +98,10 @@ contracts:
       - REQ-0327
       - REQ-0328
       - REQ-0344
+  - id: CON-0019
+    name: Policy Document
+    document: policy.md
+    schema: policy.schema.json
+    requirements:
+      - REQ-0378
+      - REQ-0379

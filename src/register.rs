@@ -1,5 +1,6 @@
-//! Prepare and submit rule, Rule Set and deployment target registrations in order.
+//! Prepare and submit rule, Rule Set, deployment target and policy registrations in order.
 mod knowledge;
+mod policies;
 mod sets;
 mod targets;
 
@@ -16,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Read,
+    fs,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -73,38 +75,59 @@ pub(crate) fn send_with_authorization(
         .map(|url| gateway::endpoint(url, "/v1/rule-registrations").map(|endpoint| (url, endpoint)))
         .transpose()?;
     git_snapshot::require_root(root)?;
-    let config = gateway::project_config(root)?;
-    discovery::validate_local_layout(root)?;
-    config.validate_targets().context(".please/config.toml")?;
-    let settings = gateway::settings_from(&config)?;
-    let source = gateway::repository(root, &settings)?;
-    validate_source(&source)?;
+    let config = match fs::symlink_metadata(root.join(config::path("config.toml"))) {
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        _ => Some(gateway::project_config(root)?),
+    };
+    let configured_source = config
+        .as_ref()
+        .map(|config| {
+            discovery::validate_local_layout(root)?;
+            config.validate_targets().context(".please/config.toml")?;
+            let source = gateway::repository(root, &gateway::settings_from(config)?)?;
+            validate_source(&source)?;
+            Ok::<_, anyhow::Error>(source)
+        })
+        .transpose()?;
     let head = head(root)?;
     let tree = git_text(root, &["ls-tree", "-rz", "--full-tree", &head])
         .context("cannot enumerate files in the registration commit")?;
     let tree = committed_files(&tree)?;
-    let tracked = tracked_entries(&tree);
-    let files = git_text(
-        root,
-        &[
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ],
-    )
-    .context("cannot enumerate local rule files")?;
-    let files = tree.keys().copied().chain(files.split_terminator('\0'));
-    for path in files.clone() {
-        discovery::reject_old_layout_path(Path::new(path))?;
+    let policy_paths = policies::definition_paths(tree.keys().copied())?;
+    ensure!(
+        config.is_some() || !tree.contains_key(".please/config.toml"),
+        "cannot read .please/config.toml; check the project configuration"
+    );
+    if config.is_none() && policy_paths.is_empty() {
+        show("No policies to register.");
+        return Ok(());
     }
-    let directories = rule_directories(files.clone())?;
-    let set_paths = sets::definition_paths(files)?;
-    if directories.is_empty() && set_paths.is_empty() && config.targets.is_empty() {
+    let source = match configured_source {
+        Some(source) => source,
+        None => crate::repository_identity::read_origin(root)
+            .context("cannot determine policy source; set a network Git remote named origin")?
+            .to_lowercase(),
+    };
+    let (directories, set_paths) = if config.is_some() {
+        configured_paths(root, &tree)?
+    } else {
+        let directories = rule_directories(tree.keys().copied())?;
+        let set_paths = sets::definition_paths(tree.keys().copied())?;
+        policies::require_locations(&policy_paths, &directories, &set_paths)?;
+        policies::require_committed_shared_paths(root, &tree, &directories, &policy_paths)?;
+        (BTreeSet::new(), BTreeSet::new())
+    };
+    policies::require_locations(&policy_paths, &directories, &set_paths)?;
+    let targets = config.as_ref().map_or(&[][..], |config| &config.targets);
+    if directories.is_empty()
+        && set_paths.is_empty()
+        && targets.is_empty()
+        && policy_paths.is_empty()
+    {
         show("No rule directories to register.");
         return Ok(());
     }
+    let tracked = tracked_entries(&tree);
     ensure!(
         directories.len() <= MAX_BATCH_RULES,
         "registration exceeds the gateway limit of {MAX_BATCH_RULES} rules per batch"
@@ -116,23 +139,41 @@ pub(crate) fn send_with_authorization(
     let mut members = BTreeMap::new();
     let mut shared = BTreeSet::new();
     for directory in &directories {
-        let (rule, verification) =
-            prepare_rule(root, directory, &source, &tree, &tracked, &mut shared).with_context(
-                || format!("cannot register rule directory {}", directory.display()),
-            )?;
+        let (rule, verification) = prepare_rule(
+            root,
+            directory,
+            &source,
+            &tree,
+            &tracked,
+            &mut shared,
+            &policy_paths,
+        )
+        .with_context(|| format!("cannot register rule directory {}", directory.display()))?;
         batch.rules.push(rule);
         members.insert(directory.clone(), verification);
     }
     let sets = sets::prepare(root, &source, &tree, &set_paths, &members)?;
+    let policies = policies::prepare(root, &source, &head, &tree, &policy_paths)?;
     let rules_body = batch_body(&batch)?;
     let sets_body = batch_body(&sets::Batch {
         commit: &head,
         sets: &sets,
     })
     .context("cannot prepare Rule Set registration batch")?;
-    let targets_body = targets::prepare(&config.targets)
-        .context("cannot prepare deployment target registration batch")?;
-    require_clean_inputs(root, &directories, &shared, &set_paths, &head)?;
+    let targets_body =
+        targets::prepare(targets).context("cannot prepare deployment target registration batch")?;
+    let policy_body = batch_body(&policies).context("cannot prepare policy registration batch")?;
+    let individual_inputs = set_paths
+        .iter()
+        .cloned()
+        .chain(
+            set_paths
+                .iter()
+                .map(|path| path.with_file_name("ruleset.yaml")),
+        )
+        .chain(policy_paths)
+        .collect();
+    require_clean_inputs(root, &directories, &shared, &individual_inputs, &head)?;
     let Some((gateway_url, endpoint)) = delivery else {
         show("Registration documents validated.");
         return Ok(());
@@ -162,8 +203,17 @@ pub(crate) fn send_with_authorization(
     }
     if let Some(body) = targets_body {
         let endpoint = gateway::endpoint(gateway_url, "/v1/target-registrations")?;
-        targets::send(endpoint, authorization, &body, &config.targets, &mut show)
+        targets::send(endpoint, authorization.clone(), &body, targets, &mut show)
             .context("cannot register deployment targets")?;
+    }
+    if !policies.is_empty() {
+        let endpoint = gateway::endpoint(gateway_url, "/v1/policy-registrations")?;
+        ensure!(
+            !policies
+                .send(endpoint, authorization, &policy_body, &mut show)
+                .context("cannot register policies")?,
+            "one or more policy registrations failed"
+        );
     }
     match (rules_failed, sets_failed) {
         (true, true) => bail!("one or more rule and Rule Set registrations failed"),
@@ -171,6 +221,30 @@ pub(crate) fn send_with_authorization(
         (false, true) => bail!("one or more Rule Set registrations failed"),
         (false, false) => Ok(()),
     }
+}
+
+fn configured_paths(
+    root: &Path,
+    tree: &BTreeMap<&str, (&str, &str)>,
+) -> Result<(BTreeSet<PathBuf>, BTreeSet<PathBuf>)> {
+    let files = git_text(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )
+    .context("cannot enumerate local rule files")?;
+    let files = tree.keys().copied().chain(files.split_terminator('\0'));
+    for path in files.clone() {
+        discovery::reject_old_layout_path(Path::new(path))?;
+    }
+    let directories = rule_directories(files.clone())?;
+    let set_paths = sets::definition_paths(files)?;
+    Ok((directories, set_paths))
 }
 
 fn batch_body(batch: &impl Serialize) -> Result<Vec<u8>> {
@@ -188,12 +262,27 @@ fn report_rules(
     exchange: &gateway::Exchange,
     show: &mut impl FnMut(&str),
 ) -> Result<bool> {
-    if receipt.outcomes.len() != members.len() {
+    report_outcomes(
+        members
+            .values()
+            .map(|rule| (rule.label(), rule.digest.as_str())),
+        receipt,
+        exchange,
+        show,
+    )
+}
+
+fn report_outcomes<'a>(
+    entries: impl ExactSizeIterator<Item = (String, &'a str)>,
+    receipt: Receipt,
+    exchange: &gateway::Exchange,
+    show: &mut impl FnMut(&str),
+) -> Result<bool> {
+    if receipt.outcomes.len() != entries.len() {
         return Err(exchange.invalid_receipt(INVALID_RECEIPT));
     }
     let mut failed = false;
-    for (rule, outcome) in members.values().zip(receipt.outcomes) {
-        let label = rule.label();
+    for ((label, digest), outcome) in entries.zip(receipt.outcomes) {
         let status = match outcome.outcome {
             State::Created => "created",
             State::Unchanged => "unchanged",
@@ -202,7 +291,7 @@ fn report_rules(
                 "conflict (content changed without a new version)"
             }
         };
-        if outcome.digest == rule.digest {
+        if outcome.digest == digest {
             show(&format!("{status} {label}"));
         } else {
             failed = true;
@@ -334,10 +423,13 @@ fn prepare_rule(
     tree: &BTreeMap<&str, (&str, &str)>,
     tracked: &BTreeMap<String, rule_digest::files::Entry>,
     shared: &mut BTreeSet<PathBuf>,
+    policy_paths: &BTreeSet<PathBuf>,
 ) -> Result<(Value, sets::Member)> {
     let definition_path = directory.join("rule.toml");
     let definition = committed_text(root, &definition_path, MAX_METADATA_BYTES, tree)?;
     let rule: RuleDefinition = discovery::parse_document(&definition, &definition_path)?;
+    let declared = rule_digest::files::declared(&rule)?;
+    policies::require_outside_shared(policy_paths, declared)?;
     let definition = rule_digest::definition(&definition, &definition_path)?;
     config::identity(&rule.id, &rule.description, &mut BTreeSet::new())?;
     let version = discovery::rule_version(&rule, &definition_path)?
@@ -346,7 +438,6 @@ fn prepare_rule(
     let knowledge = committed_text(root, &knowledge_path, MAX_METADATA_BYTES, tree)
         .with_context(|| format!("rule {} requires a committed rule.yaml", rule.id))?;
     let knowledge = knowledge::validate(&knowledge, &knowledge_path, &rule.id, &knowledge::RULE)?;
-    let declared = rule_digest::files::declared(&rule)?;
     shared.extend(declared.iter().map(PathBuf::from));
     let (files, shared_files) = rule_digest::files::covered(
         root,
@@ -396,7 +487,7 @@ fn require_clean_inputs(
     root: &Path,
     directories: &BTreeSet<PathBuf>,
     shared: &BTreeSet<PathBuf>,
-    set_paths: &BTreeSet<PathBuf>,
+    individual_inputs: &BTreeSet<PathBuf>,
     commit: &str,
 ) -> Result<()> {
     let status = git_text(
@@ -411,10 +502,6 @@ fn require_clean_inputs(
         ],
     )
     .context("cannot check registration files against the current commit")?;
-    let set_knowledge: BTreeSet<_> = set_paths
-        .iter()
-        .map(|path| path.with_file_name("ruleset.yaml"))
-        .collect();
     for change in status.split_terminator('\0') {
         let path = Path::new(change.get(3..).context("invalid Git status entry")?);
         ensure!(
@@ -422,8 +509,7 @@ fn require_clean_inputs(
                 && !path
                     .ancestors()
                     .any(|part| directories.contains(part) || shared.contains(part))
-                && !set_paths.contains(path)
-                && !set_knowledge.contains(path),
+                && !individual_inputs.contains(path),
             "{} differs from the current commit",
             path.display()
         );

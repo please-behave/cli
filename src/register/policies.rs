@@ -1,0 +1,369 @@
+use super::{
+    INVALID_RECEIPT, MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, Receipt, committed_text, git_text, post,
+    report_outcomes, validate_source,
+};
+use crate::{config, discovery, rule_digest};
+use anyhow::{Context, Result, anyhow, ensure};
+use jsonschema::Validator;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+use ureq::http::{HeaderValue, Uri};
+
+const MAX_POLICIES: usize = 100;
+const MAX_CLASSES: usize = 100;
+const MAX_ASSIGNMENTS: usize = 100;
+const MAX_STAGES: usize = 256;
+const MAX_REPOSITORIES: usize = 256;
+
+static SCHEMA: LazyLock<Result<Validator>> = LazyLock::new(|| {
+    let schema = serde_json::from_str(include_str!(
+        "../../why/contracts/configuration/policy.schema.json"
+    ))?;
+    jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema)
+        .map_err(|error| anyhow!("cannot compile embedded policy schema: {}", error.masked()))
+});
+
+#[derive(Serialize)]
+pub(super) struct Batch<'a> {
+    policies: Vec<Policy<'a>>,
+}
+
+#[derive(Serialize)]
+struct Policy<'a> {
+    source: &'a str,
+    path: String,
+    commit: &'a str,
+    version: String,
+    document: Value,
+    #[serde(skip)]
+    digest: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Body {
+    version: String,
+    classes: BTreeMap<String, Class>,
+    assignments: Vec<Assignment>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Class {
+    All,
+    Attribute { name: String, values: Vec<String> },
+    Repositories { repositories: Vec<String> },
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct Assignment {
+    rule_set: RuleSet,
+    classes: Vec<String>,
+    stages: Vec<Stage>,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct RuleSet {
+    source: String,
+    path: String,
+    id: String,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct Stage {
+    date: String,
+    minimum_version: String,
+}
+
+pub(super) fn definition_paths<'a>(
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<BTreeSet<PathBuf>> {
+    paths
+        .map(Path::new)
+        .filter(|path| path.file_name().is_some_and(|name| name == "policy.toml"))
+        .map(|path| {
+            ensure!(
+                !path.to_string_lossy().contains('\u{fffd}'),
+                "{}: unsupported non-UTF-8 policy path",
+                path.display()
+            );
+            config::relative(path)?;
+            Ok(path.to_owned())
+        })
+        .collect()
+}
+
+pub(super) fn require_locations(
+    policies: &BTreeSet<PathBuf>,
+    rules: &BTreeSet<PathBuf>,
+    sets: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    for policy in policies {
+        let inside_rule =
+            rules.contains(Path::new(".")) || policy.ancestors().any(|path| rules.contains(path));
+        let inside_set = policy
+            .ancestors()
+            .skip(1)
+            .any(|path| sets.contains(&path.join("ruleset.toml")));
+        ensure!(
+            !inside_rule && !inside_set,
+            "{} must be outside Rule and Rule Set directories",
+            policy.display()
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn require_outside_shared(
+    policies: &BTreeSet<PathBuf>,
+    shared: &[String],
+) -> Result<()> {
+    for policy in policies {
+        ensure!(
+            !shared.iter().any(|path| policy.starts_with(path)),
+            "{} must be outside declared shared paths",
+            policy.display()
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn require_committed_shared_paths(
+    root: &Path,
+    tree: &BTreeMap<&str, (&str, &str)>,
+    rules: &BTreeSet<PathBuf>,
+    policies: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    #[derive(Deserialize)]
+    struct SharedPaths {
+        #[serde(default)]
+        shared_paths: Vec<String>,
+    }
+
+    for directory in rules {
+        let path = rule_digest::portable_path(&directory.join("rule.toml"))?;
+        if let Some(("100644" | "100755", oid)) = tree.get(path.as_str()) {
+            let text = git_text(root, &["cat-file", "blob", oid])?;
+            if let Ok(rule) = toml::from_str::<SharedPaths>(&text) {
+                require_outside_shared(policies, &rule.shared_paths)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn prepare<'a>(
+    root: &Path,
+    source: &'a str,
+    commit: &'a str,
+    tree: &BTreeMap<&str, (&str, &str)>,
+    paths: &BTreeSet<PathBuf>,
+) -> Result<Batch<'a>> {
+    ensure!(
+        paths.len() <= MAX_POLICIES,
+        "registration exceeds the gateway limit of {MAX_POLICIES} policies per batch"
+    );
+    if !paths.is_empty() {
+        validate_policy_source(source)?;
+    }
+    let policies = paths
+        .iter()
+        .map(|path| {
+            prepare_one(root, source, commit, tree, path)
+                .with_context(|| format!("cannot register policy {}", path.display()))
+        })
+        .collect::<Result<_>>()?;
+    Ok(Batch { policies })
+}
+
+fn prepare_one<'a>(
+    root: &Path,
+    source: &'a str,
+    commit: &'a str,
+    tree: &BTreeMap<&str, (&str, &str)>,
+    file: &Path,
+) -> Result<Policy<'a>> {
+    let path = rule_digest::portable_path(file.parent().context("missing policy directory")?)?;
+    let bytes = path.as_bytes();
+    ensure!(
+        path.chars().count() <= 256
+            && !path.starts_with('\\')
+            && !matches!(bytes, [first, b':', ..] if first.is_ascii_alphabetic()),
+        "invalid policy registration directory"
+    );
+    let text = committed_text(root, file, MAX_BATCH_BYTES as u64, tree)?;
+    let document = parse(&text)?;
+    let body = validated_body(&document)?;
+    let version = body.version.clone();
+    let digest = body.canonical_digest()?;
+    Ok(Policy {
+        source,
+        path,
+        commit,
+        version,
+        document,
+        digest,
+    })
+}
+
+fn parse(text: &str) -> Result<Value> {
+    let mut document: toml::Table =
+        toml::from_str(text).map_err(|error| anyhow!("invalid TOML: {}", error.message()))?;
+    ensure!(
+        matches!(document.get("format"), Some(toml::Value::Integer(2))),
+        "format must be the integer 2"
+    );
+    if let Some(assignments) = document
+        .get_mut("assignments")
+        .and_then(toml::Value::as_array_mut)
+    {
+        for assignment in assignments {
+            if let Some(stages) = assignment
+                .get_mut("stages")
+                .and_then(toml::Value::as_array_mut)
+            {
+                for stage in stages {
+                    if let Some(date) = stage.get_mut("date")
+                        && let Some(local) = date.as_datetime()
+                        && let (Some(value), None, None) = (local.date, local.time, local.offset)
+                    {
+                        *date = toml::Value::String(value.to_string());
+                    }
+                }
+            }
+        }
+    }
+    Ok(serde_json::to_value(document)?)
+}
+
+fn validated_body(document: &Value) -> Result<Body> {
+    let schema = SCHEMA.as_ref().map_err(|error| anyhow!("{error:#}"))?;
+    schema.validate(document).map_err(|error| {
+        let path = error.instance_path().to_string();
+        let path = if path.is_empty() { "<root>" } else { &path };
+        anyhow!("field {path}: {}", error.masked())
+    })?;
+    Ok(Body::deserialize(document)?)
+}
+
+fn validate_policy_source(source: &str) -> Result<()> {
+    validate_source(source)?;
+    ensure!(
+        !source.as_bytes().ends_with(b".git")
+            && source
+                .split_once('/')
+                .is_some_and(|(host, _)| !host.contains(char::is_whitespace)),
+        "policy source must be a normalized Git repository identity"
+    );
+    Ok(())
+}
+
+impl Body {
+    fn canonical_digest(mut self) -> Result<String> {
+        ensure!(
+            self.classes.len() <= MAX_CLASSES
+                && self.assignments.len() <= MAX_ASSIGNMENTS
+                && self
+                    .assignments
+                    .iter()
+                    .map(|item| item.stages.len())
+                    .sum::<usize>()
+                    <= MAX_STAGES,
+            "policy exceeds the document bounds"
+        );
+        if let Some(version) = self.version.strip_suffix(".0")
+            && version.contains('.')
+        {
+            self.version.truncate(version.len());
+        }
+        for class in self.classes.values_mut() {
+            match class {
+                Class::All => {}
+                Class::Attribute { values, .. } => {
+                    values.sort_by_cached_key(|value| rule_digest::normalize_line_endings(value));
+                }
+                Class::Repositories { repositories } => {
+                    ensure!(
+                        repositories.len() <= MAX_REPOSITORIES,
+                        "too many repositories in class"
+                    );
+                    for repository in repositories.iter() {
+                        validate_policy_source(repository)?;
+                    }
+                    repositories.sort_unstable();
+                }
+            }
+        }
+        for assignment in &mut self.assignments {
+            assignment.canonicalize(&self.classes)?;
+        }
+        self.assignments.sort_unstable();
+        rule_digest::digest(serde_json::to_value(self)?)
+    }
+}
+
+impl Assignment {
+    fn canonicalize(&mut self, classes: &BTreeMap<String, Class>) -> Result<()> {
+        validate_policy_source(&self.rule_set.source)?;
+        ensure!(
+            self.classes.iter().all(|class| classes.contains_key(class)),
+            "assignment references an undeclared class"
+        );
+        self.rule_set.path = rule_digest::normalize_line_endings(&self.rule_set.path);
+        self.classes.sort_unstable();
+        self.stages.sort_unstable();
+        ensure!(
+            self.stages.windows(2).all(|pair| {
+                pair[0].date < pair[1].date
+                    && !discovery::compare_rule_versions(
+                        &pair[0].minimum_version,
+                        &pair[1].minimum_version,
+                    )
+                    .is_gt()
+            }),
+            "policy stage dates must be unique and minimum versions must not decrease"
+        );
+        Ok(())
+    }
+}
+
+impl Batch<'_> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.policies.is_empty()
+    }
+
+    pub(super) fn send(
+        &self,
+        endpoint: Uri,
+        authorization: HeaderValue,
+        body: &[u8],
+        show: &mut impl FnMut(&str),
+    ) -> Result<bool> {
+        let (receipt, exchange): (Receipt, _) =
+            post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
+        if !receipt
+            .outcomes
+            .iter()
+            .all(|item| rule_digest::valid_digest(&item.digest))
+        {
+            return Err(exchange.invalid_receipt(INVALID_RECEIPT));
+        }
+        report_outcomes(
+            self.policies.iter().map(|policy| {
+                (
+                    format!("policy {} ({})", policy.version, policy.path),
+                    policy.digest.as_str(),
+                )
+            }),
+            receipt,
+            &exchange,
+            show,
+        )
+    }
+}

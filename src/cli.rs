@@ -108,9 +108,9 @@ pub enum Words {
         )]
         gateway_url: Option<String>,
     },
-    /// Register committed rule versions, Rule Set versions and deployment targets.
+    /// Register committed rules, Rule Sets, deployment targets and policies.
     #[command(
-        after_help = "Validates committed rule and Rule Set knowledge, then sends rules, Rule Sets and deployment targets in that order. Sending requires GitHub OIDC with id-token: write."
+        after_help = "Validates the registration documents, then sends rules, Rule Sets, deployment targets and policies in that order. Without .please/config.toml, it registers only policies from origin. Sending requires GitHub OIDC with id-token: write."
     )]
     Register {
         #[arg(

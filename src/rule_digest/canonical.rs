@@ -39,6 +39,6 @@ fn canonicalize(value: Value) -> Result<Value> {
     }
 }
 
-fn normalize_line_endings(value: &str) -> String {
+pub(crate) fn normalize_line_endings(value: &str) -> String {
     value.replace("\r\n", "\n").replace('\r', "\n")
 }

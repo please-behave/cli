@@ -18,6 +18,7 @@ use std::{
     path::{Component, Path},
 };
 
+pub(crate) use canonical::normalize_line_endings;
 pub(crate) use files::Tracked;
 
 const MAX_DEFINITION_PROPERTIES: usize = 256;

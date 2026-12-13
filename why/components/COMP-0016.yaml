@@ -9,6 +9,7 @@ scope:
   - Prepares committed local rule registrations and checks the receipt against their canonical digests.
   - Prepares committed Rule Set registrations from the same member metadata and reports the ledger outcomes.
   - Submits configured deployment targets and validates their registration receipt.
+  - Validates committed policy documents and checks registration receipts against their canonical digests.
   - Reports the release version and commit and validates the release fact receipt.
   - Reports deployed versions or commits and validates the deployment fact response.
   - Authenticates the request and maps the delivery outcome to a diagnostic.
@@ -28,9 +29,11 @@ files:
   - src/register/knowledge.rs
   - src/register/sets.rs
   - src/register/targets.rs
+  - src/register/policies.rs
   - src/record.rs
   - why/contracts/rule-knowledge/rule.schema.json
   - why/contracts/rule-knowledge/ruleset.schema.json
+  - why/contracts/configuration/policy.schema.json
 depends_on:
   - COMP-0003
   - COMP-0006
@@ -60,3 +63,6 @@ requirements:
   - REQ-0371
   - REQ-0372
   - REQ-0375
+  - REQ-0378
+  - REQ-0379
+  - REQ-0380

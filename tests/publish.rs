@@ -37,6 +37,10 @@ const LOCAL_SET: &str = "id = 'local'\nname = 'Local checks'\ndescription = 'The
 const TRIGGER_DIRECTORY: &str = "sets/core/reviews/triggered-fixture";
 const TRIGGER_RULE: &str = "id = 'triggered-fixture'\nversion = '1.1'\ndescription = 'Triggered'\n[review]\nprompt = 'prompt.md'\ntrigger = { changed_files = ['src/**'] }\n";
 const PROMPT: &str = "Inspect the project.\n";
+const POLICY: &str =
+    "kind = 'please-behave/policy'\nformat = 2\nversion = '2.8'\nclasses = {}\nassignments = []\n";
+const POLICY_DIGEST: &str =
+    "v2:sha256:dbef5e10a05ca3b34d259de5f209e238b937b38efcbcde1c7dbdc539fce66e3b";
 
 fn git(root: &Path, args: &[&str]) {
     let result = support::command("git")
@@ -834,6 +838,287 @@ fn registration_digest(root: &Path, directory: &str) -> String {
     )
     .unwrap()
     .unwrap()
+}
+
+fn policy_repository() -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "--quiet"]);
+    git(
+        root.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@Fixture.Example:Owner/Repository.git",
+        ],
+    );
+    root
+}
+
+#[test]
+// @verifies REQ-0379, REQ-0380: policy-only registration discovers HEAD documents at any depth and matches the ledger digest vectors.
+fn registers_only_policy_documents_without_project_configuration() {
+    let root = policy_repository();
+    let project = root.path();
+    let vectors: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/ledger-policy-digest-vectors.json")).unwrap();
+    let mut expected = Vec::new();
+    let mut outcomes = Vec::new();
+    for (index, vector) in vectors.iter().enumerate() {
+        let directory = ["aaa", "governance/nested/1", "governance/nested/2", "."][index];
+        let mut toml = toml::to_string(&vector["input"]).unwrap();
+        if index == 0 {
+            toml = toml.replace("date = \"2027-01-01\"", "date = 2027-01-01");
+            assert!(toml.contains("date = 2027-01-01"));
+        }
+        fs::create_dir_all(project.join(directory)).unwrap();
+        fs::write(project.join(directory).join("policy.toml"), toml).unwrap();
+        outcomes.push(json!({"outcome": "created", "digest": vector["digest"]}));
+        expected.push(json!({
+            "source": REGISTRATION_REPOSITORY, "path": directory,
+            "version": vector["input"]["version"], "document": vector["input"],
+        }));
+    }
+    support::write(project, "unrelated/rule.toml", CHECK_RULE);
+    support::write(project, "unrelated-set/ruleset.toml", LOCAL_SET);
+    support::commit_all(project);
+    fs::create_dir(project.join("untracked")).unwrap();
+    fs::write(project.join("untracked/policy.toml"), "invalid").unwrap();
+    git(project, &["add", "untracked/policy.toml"]);
+    let listener = listen();
+    let (output, body) = exchange_delivery(
+        &listener,
+        project,
+        200,
+        &["register"],
+        "/v1/policy-registrations",
+        move |_| serde_json::to_vec(&json!({"outcomes": outcomes})).unwrap(),
+    );
+    let commit = support::command("git")
+        .current_dir(project)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(commit.status.success());
+    let commit = String::from_utf8(commit.stdout).unwrap();
+    for policy in &mut expected {
+        policy["commit"] = commit.trim_end().into();
+    }
+    assert_output(&output, 0, "created policy 2.7 (aaa)");
+    assert_output(&output, 0, "created policy 2.8 (.)");
+    assert_eq!(body, json!({"policies": expected}));
+    assert_no_request(&listener);
+}
+
+#[test]
+// @verifies REQ-0378, REQ-0379: dry-run checks schema, local dates, class references, stage order and committed inputs without delivery.
+fn policy_dry_run_validates_the_committed_document() {
+    let root = policy_repository();
+    let project = root.path();
+    let path = "governance/policy.toml";
+    fs::create_dir(project.join("governance")).unwrap();
+    let dry_run = || cli(project, &["register", "--dry-run"], None);
+    let staged_policy = r#"kind = "please-behave/policy"
+format = 2
+version = "2.8"
+[classes.everyone]
+type = "all"
+[[assignments]]
+rule_set = { source = "github.com/example/standards", path = "sets/lint", id = "lint" }
+classes = ["everyone"]
+stages = [
+    { date = 2026-03-01, minimum_version = "1.10" },
+    { date = "2026-02-28", minimum_version = "1.9" },
+]
+"#;
+    for (document, reason) in [
+        (POLICY.replace("format = 2", "format = 2.0"), "format"),
+        (POLICY.replace("assignments = []", "unknown = []"), "field"),
+        (
+            staged_policy.replace("\"2026-02-28\"", "\"2026-02-29\""),
+            "field",
+        ),
+        (
+            staged_policy.replace("\"everyone\"", "\"missing\""),
+            "undeclared class",
+        ),
+        (
+            staged_policy.replace("\"1.9\"", "\"1.11\""),
+            "must not decrease",
+        ),
+        (
+            staged_policy.replace("\"2026-02-28\"", "\"2026-03-01\""),
+            "must be unique",
+        ),
+        (
+            staged_policy.replace("github.com/example", "github.com:443/example"),
+            "normalized Git",
+        ),
+    ] {
+        fs::write(project.join(path), document).unwrap();
+        support::commit_all(project);
+        let output = dry_run();
+        assert_output(&output, 2, path);
+        assert_output(&output, 2, reason);
+    }
+    fs::write(project.join(path), staged_policy).unwrap();
+    support::commit_all(project);
+    assert_output(&dry_run(), 0, "Registration documents validated.");
+    fs::write(project.join(path), POLICY).unwrap();
+    assert_output(
+        &dry_run(),
+        2,
+        "governance/policy.toml differs from the current commit",
+    );
+    git(project, &["add", path]);
+    fs::write(project.join(path), staged_policy).unwrap();
+    assert_output(
+        &dry_run(),
+        2,
+        "governance/policy.toml differs from the current commit",
+    );
+}
+
+#[test]
+// @verifies REQ-0379: reject policies under Rule and Rule Set directories or declared shared paths.
+fn rejects_policy_documents_in_rule_material() {
+    for (parent, config, reason) in [
+        (
+            CHECK_DIRECTORY,
+            true,
+            "outside Rule and Rule Set directories",
+        ),
+        (
+            ".please/rulesets/local",
+            true,
+            "outside Rule and Rule Set directories",
+        ),
+        (".", false, "outside Rule and Rule Set directories"),
+        ("shared/nested", true, "outside declared shared paths"),
+        ("shared/nested", false, "outside declared shared paths"),
+        ("shared/exact", true, "outside declared shared paths"),
+    ] {
+        let root = if config {
+            registration_fixture()
+        } else {
+            policy_repository()
+        };
+        let project = root.path();
+        let path = format!("{parent}/policy.toml");
+        fs::create_dir_all(project.join(parent)).unwrap();
+        fs::write(project.join(&path), POLICY).unwrap();
+        if parent == "." || parent == ".please/rulesets/local" {
+            support::write(project, &format!("{parent}/ruleset.toml"), LOCAL_SET);
+        }
+        if parent.starts_with("shared") {
+            support::write(
+                project,
+                &format!("{CHECK_DIRECTORY}/rule.toml"),
+                &format!(
+                    "shared_paths = ['shared/nested', 'shared/exact/policy.toml']\n{CHECK_RULE}"
+                ),
+            );
+        }
+        support::commit_all(project);
+        let output = cli(project, &["register", "--dry-run"], None);
+        assert_output(&output, 2, path.trim_start_matches("./"));
+        assert_output(&output, 2, reason);
+    }
+}
+
+#[test]
+// @verifies REQ-0380: policy receipts report all outcomes and fail for conflicts, mismatches and rejected requests.
+fn reports_policy_outcomes_and_rejects_bad_receipts() {
+    let root = policy_repository();
+    let project = root.path();
+    fs::write(project.join("policy.toml"), POLICY).unwrap();
+    support::commit_all(project);
+    let other_digest = format!("v2:sha256:{}", "a".repeat(64));
+    for (status, response, code, message) in [
+        (
+            200,
+            json!({"outcomes": [{"outcome": "unchanged", "digest": POLICY_DIGEST}]}),
+            0,
+            "unchanged policy 2.8 (.)",
+        ),
+        (
+            200,
+            json!({"outcomes": [{"outcome": "conflict", "digest": POLICY_DIGEST}]}),
+            2,
+            "conflict (content changed without a new version) policy 2.8 (.)",
+        ),
+        (
+            200,
+            json!({"outcomes": [{"outcome": "created", "digest": other_digest}]}),
+            2,
+            "returned digest does not match",
+        ),
+        (200, json!({"outcomes": []}), 2, "invalid receipt"),
+        (400, json!({}), 2, "rejected the registration document"),
+    ] {
+        let listener = listen();
+        let (output, _) = exchange_delivery(
+            &listener,
+            project,
+            status,
+            &["register"],
+            "/v1/policy-registrations",
+            move |_| serde_json::to_vec(&response).unwrap(),
+        );
+        assert_output(&output, code, message);
+        assert_no_request(&listener);
+    }
+}
+
+#[test]
+// @verifies REQ-0380: policy delivery follows all other batches and uses the configured repository.
+fn registers_policies_after_rules_sets_and_targets() {
+    let root = registration_fixture();
+    let project = root.path();
+    write_registration_inputs(project);
+    fs::remove_file(project.join("ruleset.toml")).unwrap();
+    fs::remove_file(project.join("ruleset.yaml")).unwrap();
+    fs::write(project.join("policy.toml"), "kind = 'wrong'").unwrap();
+    support::commit_all(project);
+    let listener = listen();
+    let url = gateway_url(&listener);
+    let invalid = cli(project, &["register", "--gateway-url", &url], None);
+    assert_output(&invalid, 2, "cannot register policy policy.toml");
+    assert_no_request(&listener);
+    fs::write(project.join("policy.toml"), POLICY).unwrap();
+    support::commit_all(project);
+    let server = listener.try_clone().unwrap();
+    server.set_nonblocking(true).unwrap();
+    let rule_digests = [CHECK_DIRECTORY, REVIEW_DIRECTORY, TRIGGER_DIRECTORY]
+        .map(|path| registration_digest(project, path));
+    let worker = thread::spawn(move || {
+        let rules = answer_delivery(&server, 200, "/v1/rule-registrations", TOKEN, |_| {
+            let outcomes =
+                rule_digests.map(|digest| json!({"outcome": "created", "digest": digest}));
+            serde_json::to_vec(&json!({"outcomes": outcomes})).unwrap()
+        });
+        answer_delivery(&server, 200, "/v1/rule-set-registrations", TOKEN, |_| {
+            let digest = format!("v2:sha256:{}", "a".repeat(64));
+            serde_json::to_vec(&json!({"outcomes": [{"outcome": "created", "digest": digest}]}))
+                .unwrap()
+        });
+        answer_delivery(&server, 200, "/v1/target-registrations", TOKEN, |_| {
+            br#"{"outcomes":[{"name":"Prod.eu_1-west","outcome":"created"}]}"#.to_vec()
+        });
+        let policies = answer_delivery(&server, 200, "/v1/policy-registrations", TOKEN, |_| {
+            serde_json::to_vec(
+                &json!({"outcomes": [{"outcome": "created", "digest": POLICY_DIGEST}]}),
+            )
+            .unwrap()
+        });
+        (rules, policies)
+    });
+    let output = mock_delivery(project, &["register"], &gateway_url(&listener));
+    let (rules, policies) = worker.join().unwrap();
+    assert_output(&output, 0, "created policy 2.8 (.)");
+    assert_eq!(policies["policies"][0]["source"], REGISTRATION_REPOSITORY);
+    assert_eq!(policies["policies"][0]["commit"], rules["commit"]);
+    assert_no_request(&listener);
 }
 
 fn registration_exchange(
