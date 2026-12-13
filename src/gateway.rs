@@ -2,7 +2,7 @@
 mod auth;
 
 use crate::{
-    config::{self, Config, PublishSettings, RemovedPublishField},
+    config::{Config, PublishSettings, RemovedPublishField},
     discovery, repository_identity,
 };
 use anyhow::{Context, Result, ensure};
@@ -36,12 +36,12 @@ pub(crate) fn endpoint(gateway_url: &str, path: &str) -> Result<Uri> {
 }
 
 pub(crate) fn settings(root: &Path) -> Result<PublishSettings> {
-    let config = project_config(root)?;
+    let (config, _) = project_config(root)?;
     settings_from(&config)
 }
 
-pub(crate) fn project_config(root: &Path) -> Result<Config> {
-    discovery::document(root, &config::path("config.toml")).map_err(|error| {
+pub(crate) fn project_config(root: &Path) -> Result<(Config, discovery::Layout)> {
+    discovery::project_document(root).map_err(|error| {
         if error.is::<RemovedPublishField>() {
             error
         } else {

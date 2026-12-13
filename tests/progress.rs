@@ -28,7 +28,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     support::configure_adapter(root.path());
     support::write(root.path(), ".gitignore", ".please/reports/\n");
     support::check(root.path(), "first", &["check"], "exit 0");

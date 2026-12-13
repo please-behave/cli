@@ -187,7 +187,14 @@ pub fn from_directory(
 ) -> Result<Option<String>> {
     config::relative(directory)?;
     let definition_path = directory.join("rule.toml");
-    let rule: RuleDefinition = discovery::document(root, &definition_path)?;
+    let layout = if matches!(source, RuleSource::Local)
+        && discovery::Layout::Catalog.local_rule(directory)
+    {
+        discovery::Layout::Catalog
+    } else {
+        discovery::Layout::Legacy
+    };
+    let rule: RuleDefinition = discovery::document(root, &definition_path, layout)?;
     let Some(version) = discovery::rule_version(&rule, &definition_path)? else {
         return Ok(None);
     };
@@ -276,8 +283,10 @@ fn digest_definition(
 /// Project a parsed `rule.toml` or `ruleset.toml` into the digest's data
 /// types, which have no floats, dates or times.
 pub(crate) fn definition(text: &str, path: &Path) -> Result<Value> {
-    let table: toml::Table = toml::from_str(text)
-        .map_err(|e| anyhow::anyhow!("invalid {}: {}", path.display(), e.message()))?;
+    let mut table: toml::Table = toml::from_str(text)
+        .map_err(|error| anyhow::anyhow!("invalid {}: {}", path.display(), error.message()))?;
+    table.remove("kind");
+    table.remove("format");
     project(toml::Value::Table(table), "")
         .with_context(|| format!("{} cannot be digested", path.display()))
 }

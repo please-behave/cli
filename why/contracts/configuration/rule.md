@@ -7,6 +7,10 @@ of the check and review implementation tables. It references the
 the Governance Configuration API version in [api.yaml](api.yaml).
 [Discovery](discovery.md) defines locations and safe resources.
 
+Local format 2 rules declare `kind = "please-behave/rule"` and `format = 2`.
+The [discovery contract](discovery.md#document-headers) covers legacy projects
+and imports. The header is excluded from the canonical digest definition.
+
 ## One definition, one implementation
 
 A Rule declares exactly one implementation: a check or a review. Its implementation
@@ -28,8 +32,9 @@ Checks and reviews share the trigger grammar. A check's trigger selects it only 
 
 ## Identity and labels
 
-`id` is the technical Rule identity, case-sensitive and independent of its directory
-name. Its syntax, bounds and reserved prefix are defined by the schema. Local Rule
+`id` is the technical Rule identity label, case-sensitive and independent of its directory
+name. Registered identity also includes the source and directory path
+(why:DEC-0010). Its syntax, bounds and reserved prefix are defined by the schema. Local Rule
 IDs are unique across checks and reviews in their source scope; imported Rules
 retain distinct, binding-qualified identities. Every reference resolves to one exact
 identity, and duplicate identities are configuration errors even for identical

@@ -4,6 +4,7 @@ use crate::{
         self, Config, ContextSettings, Execution, ExecutionPoints, ReportSettings, ReviewSettings,
         RuleDefinition, source_path,
     },
+    discovery::format_two,
     limits::MAX_DISPLAY_FILES,
 };
 use anyhow::{Result, ensure};
@@ -21,11 +22,12 @@ pub fn init(root: &Path) -> Result<usize> {
     crate::git_snapshot::require_root(&root)?;
     for relative in [
         "",
-        "checks",
-        "checks/always-ok",
-        "checks/deliberately-failing",
-        "reviews",
-        "reviews/product-consistency",
+        "rules",
+        "rules/checks",
+        "rules/checks/always-ok",
+        "rules/checks/deliberately-failing",
+        "rules/reviews",
+        "rules/reviews/product-consistency",
         "reports",
     ] {
         let relative = config::path(relative);
@@ -44,6 +46,7 @@ pub fn init(root: &Path) -> Result<usize> {
     let project = root.file_name().unwrap_or_default().to_string_lossy();
     let config = Config {
         project: project.into_owned(),
+        default_adapter: None,
         max_display_files: MAX_DISPLAY_FILES,
         execution: Execution::default(),
         context: ContextSettings::default(),
@@ -71,7 +74,7 @@ pub fn init(root: &Path) -> Result<usize> {
         )
     };
     let check = |id: &str, description: &str, enabled: bool| -> Result<String> {
-        Ok(toml::to_string(&RuleDefinition {
+        format_two(&RuleDefinition {
             id: id.into(),
             version: None,
             depends_on: None,
@@ -91,7 +94,7 @@ pub fn init(root: &Path) -> Result<usize> {
                 trigger: None,
             }),
             review: None,
-        })?)
+        })
     };
     let review = RuleDefinition {
         id: "product-consistency".into(),
@@ -116,18 +119,18 @@ pub fn init(root: &Path) -> Result<usize> {
         }),
     };
     let files = [
-        ("config.toml".into(), toml::to_string(&config)?),
-        ("checks/always-ok/rule.toml".into(), check("always-ok", "Example deterministic pass", true)?),
-        (format!("checks/always-ok/{entrypoint}"), pass.into()),
-        ("checks/deliberately-failing/rule.toml".into(), check("deliberately-failing", "Disabled example demonstrating failure", false)?),
-        (format!("checks/deliberately-failing/{entrypoint}"), fail.into()),
-        ("reviews/product-consistency/rule.toml".into(), toml::to_string(&review)?),
-        ("reviews/product-consistency/prompt.md".into(), "Evaluate the current working files against documented expectations. Cite concrete file paths and lines. Report uncertainty as ERROR, grounded contradictions as FAIL, and PASS only with evidence. Customize before enabling.\n".into()),
+        ("config.toml".into(), format_two(&config)?),
+        ("rules/checks/always-ok/rule.toml".into(), check("always-ok", "Example deterministic pass", true)?),
+        (format!("rules/checks/always-ok/{entrypoint}"), pass.into()),
+        ("rules/checks/deliberately-failing/rule.toml".into(), check("deliberately-failing", "Disabled example demonstrating failure", false)?),
+        (format!("rules/checks/deliberately-failing/{entrypoint}"), fail.into()),
+        ("rules/reviews/product-consistency/rule.toml".into(), format_two(&review)?),
+        ("rules/reviews/product-consistency/prompt.md".into(), "Evaluate the current working files against documented expectations. Cite concrete file paths and lines. Report uncertainty as ERROR, grounded contradictions as FAIL, and PASS only with evidence. Customize before enabling.\n".into()),
         ("reports/.gitignore".into(), "*\n!.gitignore\n".into()),
         (
             "README.md".into(),
             "# Please Behave configuration\n\n\
-             This directory holds the project's settings (`config.toml`), checks, and reviews.\n\
+             This directory holds the project's settings (`config.toml`) and Rule definitions (`rules/`).\n\
              Please writes local run reports to `reports/`.\n\n\
              See the [published CLI documentation](https://please-behave.github.io/docs/cli.html)\n\
              for configuration guidance.\n"

@@ -9,36 +9,57 @@ different purposes even when stored beside one another.
 ## Local discovery
 
 Configuration lives under the lowercase `.please/` directory at the Git
-working-tree root. Commands that operate on a project require that root rather
-than silently selecting a parent or accepting a subdirectory. Discovery recognizes
-these locations only:
+working-tree root. Commands that operate on a project require that root. The
+`format` in `.please/config.toml` selects the local layout. An absent format
+selects version 1. Mixing layouts fails and identifies an incompatible path.
 
-| Location | Meaning |
-| --- | --- |
-| `.please/config.toml` | Required project document. |
-| `.please/adapter.toml` | Optional default adapter profile. |
-| `.please/adapters/*.toml` | Named adapter profiles, identified by filename stem. |
-| `.please/checks/*/rule.toml` | Check definition in each immediate Rule directory. |
-| `.please/reviews/*/rule.toml` | Review definition in each immediate Rule directory. |
-| `.please/rule-sets/*.toml` | Local Rule Set definitions. |
+| Document | Format 2 location | Format 1 location |
+| --- | --- | --- |
+| Project | `.please/config.toml` | `.please/config.toml` |
+| Adapter profile | `.please/adapters/<name>/adapter.toml` | `.please/adapters/<name>.toml` |
+| Default selection | `default_adapter` in `.please/config.toml` | `.please/adapter.toml` |
+| Check | `.please/rules/checks/<id>/rule.toml` | `.please/checks/<id>/rule.toml` |
+| Review | `.please/rules/reviews/<id>/rule.toml` | `.please/reviews/<id>/rule.toml` |
+| Rule Set | `.please/rulesets/<id>/ruleset.toml` | `.please/rule-sets/<id>.toml` |
 
-Adapter profile, Rule and Rule Set directories are optional. Each entry in `checks/`
-or `reviews/` must be a Rule directory containing its own `rule.toml`; each entry
-in `rule-sets/` must be a TOML definition or the sibling `ruleset.yaml`
-knowledge document. In `adapters/`, TOML files are definitions
-and directories may hold supporting resources without recursive discovery.
-Supporting files inside a Rule directory, such as a tool's own TOML configuration,
-are data: Please never interprets them as governance configuration. Arbitrary or
-nested files cannot introduce extra definitions.
+The project document is required. Each entry under `checks/`, `reviews/` and
+the format 2 adapter and Rule Set collections is a directory containing its
+fixed-name definition. Format 2 Rule Sets refer to member directories relative
+to the repository root, using the same reference syntax as imports. A
+registered format 2 Rule Set has its own `ruleset.yaml` beside its definition.
+Format 1 Rule Sets reference local IDs and share the sibling `ruleset.yaml`
+for registration. Format 1 adapter directories can contain supporting data.
+Discovery does not recurse into support files or read other tool configuration
+as governance documents.
 
 Explicit Git imports select source directories under the
-[external Rule Set reference](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md). Each selected
-directory defines exactly one Rule Set in its `ruleset.toml`, with optional named
-adapter profiles in `adapters/*.toml` beside it; a directory without
-`ruleset.toml` fails validation. Imports do not extend local recursive
-discovery. Named adapter profile packages follow the
+[external Rule Set reference](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md).
+Each selected directory defines exactly one Rule Set in its `ruleset.toml`,
+with optional named adapter profiles in `adapters/*.toml` beside it. Named
+profile packages follow the
 [independent adapter profile import reference](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md#independent-profile-packages).
-These definitions belong to this same configuration compatibility boundary.
+Imports do not extend local discovery.
+
+## Document headers
+
+The Governance Configuration API defines top-level `kind` and `format`.
+`kind` is the exact string for the document type.
+
+| Document | Kind |
+| --- | --- |
+| Project | `please-behave/project` |
+| Adapter profile | `please-behave/adapter` |
+| Rule | `please-behave/rule` |
+| Rule Set | `please-behave/rule-set` |
+
+The project and every local definition in the format 2 layout must supply
+both keys and declare the integer `format = 2`. Version 1 projects and imported
+definitions may omit the header. Any declared kind must match its document and
+any declared format must be a supported integer, currently 1 or 2. A
+non-project header neither selects a layout nor changes the owner-assigned
+version of a Rule or Rule Set. Invalid headers identify the source document.
+[DEC-0040](../../decisions/DEC-0040.yaml) records the compatibility window.
+`please init` generates format 2.
 
 ## Rule Set display names
 

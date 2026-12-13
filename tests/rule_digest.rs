@@ -571,3 +571,21 @@ fn untracked_declarations_and_links_leave_a_local_rule_without_a_digest() {
         }
     }
 }
+
+#[test]
+fn configuration_header_leaves_the_rule_digest_unchanged() {
+    // @verifies REQ-0352, REQ-0353
+    let root = repository();
+    write_check(root.path());
+    git(root.path(), &["add", "."]);
+    let expected = Some(expected_check());
+    for format in [1, 2] {
+        write(
+            root.path(),
+            &format!("{CHECK}/rule.toml"),
+            &format!("kind = 'please-behave/rule'\nformat = {format}\n{DEFINITION}"),
+        );
+        assert_eq!(local(root.path()), expected);
+        assert_eq!(imported(root.path(), CHECK).unwrap(), expected);
+    }
+}

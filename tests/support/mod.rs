@@ -6,6 +6,26 @@ pub fn write(root: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+pub fn init_legacy_fixture(root: &Path) {
+    please::init::init(root).unwrap();
+    let directory = root.join(".please");
+    for kind in ["checks", "reviews"] {
+        fs::rename(directory.join("rules").join(kind), directory.join(kind)).unwrap();
+    }
+    fs::remove_dir(directory.join("rules")).unwrap();
+    for path in [
+        "config.toml",
+        "checks/always-ok/rule.toml",
+        "checks/deliberately-failing/rule.toml",
+        "reviews/product-consistency/rule.toml",
+    ] {
+        let path = directory.join(path);
+        let text = fs::read_to_string(&path).unwrap();
+        let (_, definition) = text.split_once("format = 2\n").unwrap();
+        fs::write(path, definition).unwrap();
+    }
+}
+
 pub fn check(root: &Path, id: &str, at: &[&str], script: &str) {
     check_args(root, id, at, "", script);
 }

@@ -83,7 +83,7 @@ fn gateway_url(listener: &TcpListener) -> String {
 fn fixture(repository: Option<&str>) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet"]);
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     let path = root.path().join(".please/config.toml");
     let config = fs::read_to_string(&path).unwrap();
     let identity = repository.map_or_else(String::new, |value| format!("repository = {value:?}\n"));
@@ -2551,4 +2551,84 @@ fn registration_requires_declared_shared_paths_for_source_references() {
 
     support::write(project, "lib/util.sh", "changed\n");
     assert_output(&dry_run(), 2, "lib/util.sh differs from the current commit");
+}
+
+#[test]
+fn format_two_registration_preserves_digest_inputs() {
+    // @verifies REQ-0192, REQ-0352, REQ-0360
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    git(project, &["init", "--quiet"]);
+    support::write(
+        project,
+        ".please/config.toml",
+        &format!(
+            "kind = 'please-behave/project'\nformat = 2\nproject = 'Fixture'\n[publish]\nrepository = '{REGISTRATION_REPOSITORY}'\n"
+        ),
+    );
+    let rule = ".please/rules/checks/check-fixture";
+    support::write(
+        project,
+        &format!("{rule}/rule.toml"),
+        &format!("kind = 'please-behave/rule'\nformat = 2\n{CHECK_RULE}"),
+    );
+    support::write(project, &format!("{rule}/rule.yaml"), KNOWLEDGE);
+    let definition = format!(
+        "id = 'quality'\nversion = '1.0'\ndescription = 'Fixture'\nrun_at = ['check']\nrules = ['{rule}']\n"
+    );
+    let header = "kind = 'please-behave/rule-set'\nformat = 2\n";
+    support::write(
+        project,
+        ".please/rulesets/quality/ruleset.toml",
+        &format!("{header}{definition}"),
+    );
+    support::write(
+        project,
+        ".please/rulesets/quality/ruleset.yaml",
+        SET_KNOWLEDGE,
+    );
+    support::write(project, "catalog/ruleset.yaml", SET_KNOWLEDGE);
+
+    let exchange = |header: &str| {
+        support::write(
+            project,
+            "catalog/ruleset.toml",
+            &format!("{header}{definition}"),
+        );
+        support::commit_all(project);
+        let listener = listen();
+        let server = listener.try_clone().unwrap();
+        let digest = registration_digest(project, rule);
+        let worker = thread::spawn(move || {
+            let rule_body = answer_delivery(&server, 200, "/v1/rule-registrations", TOKEN, |_| {
+                serde_json::to_vec(&json!({"outcomes": [{"outcome": "created", "digest": digest}]}))
+                    .unwrap()
+            });
+            let sets_body =
+                answer_delivery(&server, 200, "/v1/rule-set-registrations", TOKEN, |_| {
+                    let digest = format!("v2:sha256:{}", "a".repeat(64));
+                    serde_json::to_vec(&json!({"outcomes": [
+                        {"outcome": "created", "digest": digest},
+                        {"outcome": "created", "digest": digest},
+                    ]}))
+                    .unwrap()
+                });
+            (rule_body, sets_body)
+        });
+        let output = mock_delivery(project, &["register"], &gateway_url(&listener));
+        assert_output(&output, 0, "created Rule Set quality");
+        worker.join().unwrap()
+    };
+
+    let (rules, sets) = exchange("");
+    let (_, versioned_sets) = exchange(header);
+    let definition = &rules["rules"][0]["definition"];
+    assert!(definition.get("format").is_none() && definition.get("kind").is_none());
+    assert_eq!(sets["sets"], versioned_sets["sets"]);
+    let local = &sets["sets"][0];
+    assert_eq!(local["path"], ".please/rulesets/quality");
+    assert_eq!(local["members"][0]["path"], rule);
+    assert_eq!(local["definition"], sets["sets"][1]["definition"]);
+    assert!(local["definition"].get("format").is_none());
+    assert!(local["definition"].get("kind").is_none());
 }

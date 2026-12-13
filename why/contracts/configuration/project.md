@@ -13,10 +13,10 @@ All governance configuration shares the compatibility version in [api.yaml](api.
 including project settings, Rules, Rule Sets, adapter profile declarations and imports.
 Separate TOML documents do not have separate API versions. Compatibility follows
 [DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI releases.
-The API version is contract metadata. The project document rejects `version`
-and `schema_version` as unknown fields. The optional [rule version](rule.md#rule-version)
-describes the rule itself. Configuration parsing uses a single interpretation
-without version negotiation.
+The project document declares `kind = "please-behave/project"` and
+`format = 2` for the [format 2 layout](discovery.md#local-discovery). Omitting
+`format` or declaring `format = 1` selects the legacy layout. The project
+document rejects `version` and `schema_version` as unknown fields.
 
 The schema describes TOML's strings, booleans, integers, arrays and tables using
 JSON types. TOML parsing and semantic validation remain necessary: null is not a
@@ -67,6 +67,14 @@ names coordinate checks within an invocation, including imports, rather than
 locking other Please invocations. Rule-level declarations follow the
 [check reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#add-a-check).
 
+## Default adapter profile
+
+In format 2, the optional top-level `default_adapter` names a configured
+adapter profile. Its ID must resolve to a local or imported named profile.
+A review with an explicit adapter ID uses that profile. Other reviews select
+the configured default, if present. Format 1 declares its optional unnamed
+default in `.please/adapter.toml`.
+
 ## Run context settings
 
 `context.retain_runs` is the number of newest earlier run-context directories to
@@ -93,7 +101,7 @@ content. A review above it ends with `ERROR` naming the setting and the
 effective limit. The count is independent of the content and change-set bounds,
 which are not configurable. Its default and permitted values are defined in
 [project.schema.json](project.schema.json); [DEC-0038](../../decisions/DEC-0038.yaml)
-states the ceiling. The setting is additive and adds no version declaration in TOML.
+states the ceiling.
 
 ## Publish settings
 
@@ -128,8 +136,6 @@ changes a governed file and requires a new run before publication.
 
 Deployment delivery takes the subject repository from its required
 `--repository` argument. The authenticated sender identifies the target owner.
-
-These fields extend the configuration API. They add no version declaration in TOML.
 
 ## Deployment targets
 

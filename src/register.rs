@@ -73,7 +73,8 @@ pub(crate) fn send_with_authorization(
         .map(|url| gateway::endpoint(url, "/v1/rule-registrations").map(|endpoint| (url, endpoint)))
         .transpose()?;
     git_snapshot::require_root(root)?;
-    let config = gateway::project_config(root)?;
+    let (config, layout) = gateway::project_config(root)?;
+    layout.validate(root)?;
     config.validate_targets().context(".please/config.toml")?;
     let settings = gateway::settings_from(&config)?;
     let source = gateway::repository(root, &settings)?;
@@ -333,7 +334,12 @@ fn prepare_rule(
 ) -> Result<(Value, sets::Member)> {
     let definition_path = directory.join("rule.toml");
     let definition = committed_text(root, &definition_path, MAX_METADATA_BYTES, tree)?;
-    let rule: RuleDefinition = discovery::parse_document(&definition, &definition_path)?;
+    let layout = if discovery::Layout::Catalog.local_rule(directory) {
+        discovery::Layout::Catalog
+    } else {
+        discovery::Layout::Legacy
+    };
+    let rule: RuleDefinition = discovery::parse_document(&definition, &definition_path, layout)?;
     let definition = rule_digest::definition(&definition, &definition_path)?;
     config::identity(&rule.id, &rule.description, &mut BTreeSet::new())?;
     let version = discovery::rule_version(&rule, &definition_path)?

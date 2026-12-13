@@ -73,7 +73,7 @@ impl Fixture {
         let root = temporary.path().canonicalize().unwrap().join("project");
         fs::create_dir(&root).unwrap();
         ok(git(&root, &["init", "--quiet", "--initial-branch=main"]));
-        please::init::init(&root).unwrap();
+        support::init_legacy_fixture(&root);
         fs::remove_dir_all(root.join(".please/checks")).unwrap();
         fs::remove_dir_all(root.join(".please/reviews")).unwrap();
         support::write(&root, ".gitignore", ".please/reports/\n");

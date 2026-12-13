@@ -17,7 +17,7 @@ fn validated_execution_point_overrides_inherited_context_for_checks_and_adapter_
             .unwrap()
             .success()
     );
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     support::configure_adapter(root.path());
     write(
         root.path(),

@@ -4,7 +4,7 @@ area: rules
 description: >-
   When computing a rule digest, the CLI must parse rule.yaml as a single YAML
   object and include the complete parsed document, and include the complete
-  parsed rule.toml with its integers. YAML and TOML comments, formatting,
+  parsed rule.toml with its integers, excluding the configuration header. YAML and TOML comments, formatting,
   member order and line endings must leave the digest unchanged when they
   preserve the canonical input. Every change to a covered canonical value must
   change the digest.
@@ -14,3 +14,4 @@ rationale: >-
 decisions:
   - why:DEC-0014
   - why:DEC-0040
+  - DEC-0040

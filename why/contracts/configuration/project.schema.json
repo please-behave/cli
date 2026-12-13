@@ -8,7 +8,37 @@
   "required": [
     "project"
   ],
+  "if": {
+    "required": ["format"],
+    "properties": {
+      "format": { "const": 2 }
+    }
+  },
+  "then": {
+    "required": ["kind"]
+  },
+  "else": {
+    "not": {
+      "required": ["default_adapter"]
+    }
+  },
   "properties": {
+    "kind": {
+      "const": "please-behave/project"
+    },
+    "format": {
+      "type": "integer",
+      "enum": [1, 2]
+    },
+    "default_adapter": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "not": {
+        "pattern": "^please-"
+      }
+    },
     "project": {
       "type": "string",
       "minLength": 1,

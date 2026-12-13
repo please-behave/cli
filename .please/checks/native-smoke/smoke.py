@@ -43,9 +43,11 @@ def main() -> None:
             raise AssertionError("Smoke-tested binary does not match the planned release version")
         run("help")
         assert run("init") == "Initialized .please/ (9 files created).\n"
-        initial = (root / ".please/config.toml").read_bytes()
+        config_path = root / ".please/config.toml"
+        initial = config_path.read_bytes()
+        assert b"format = 2\n" in initial
         run("init", 2)
-        assert (root / ".please/config.toml").read_bytes() == initial
+        assert config_path.read_bytes() == initial
         run("sync --yes")
         run("sync")
         run("status", 3)
@@ -67,11 +69,14 @@ def main() -> None:
         assert "STALE" in stale
         assert "changed files since verification: 8" in stale
         assert stale.count("(line counts unavailable)") == PATH_LIMIT
-        check_path = root / ".please/checks/deliberately-failing/rule.toml"
+        check_path = root / ".please/rules/checks/deliberately-failing/rule.toml"
         check_path.write_text(check_path.read_text().replace("enabled = false", "enabled = true"))
-        review_path = root / ".please/reviews/product-consistency/rule.toml"
+        review_path = root / ".please/rules/reviews/product-consistency/rule.toml"
         review_path.write_text(review_path.read_text().replace("enabled = false", "enabled = true"))
-        (root / ".please/adapter.toml").write_text("command = 'missing-fake-adapter'\ntimeout_seconds = 5\n")
+        config_path.write_text("default_adapter = 'smoke'\n" + config_path.read_text())
+        adapter_path = root / ".please/adapters/smoke/adapter.toml"
+        adapter_path.parent.mkdir(parents=True)
+        adapter_path.write_text("kind = 'please-behave/adapter'\nformat = 2\ncommand = 'missing-fake-adapter'\ntimeout_seconds = 5\n")
         # Reviews need changes: at pre-commit the staged files are the changes of the uncommitted repository.
         for rule_path in (check_path, review_path):
             rule_path.write_text(rule_path.read_text().replace('run_at = ["pre-push"]', 'run_at = ["pre-commit"]'))

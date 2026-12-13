@@ -25,7 +25,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     support::commit_all(root.path());
     support::configure_adapter(root.path());
     root

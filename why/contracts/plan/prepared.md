@@ -117,9 +117,10 @@ plan do not establish that no evidence was needed.
 
 ## Adapter profiles and planned calls
 
-Top-level `adapter` is the default adapter profile, or absent/null when none
-is configured. A review with an explicit adapter profile reference records the named ID
-in `adapter` and its complete declared configuration in `adapter_profile`.
+Top-level `adapter` carries the unnamed format 1 default adapter profile when
+configured. A review that selects a named profile, explicitly or through
+`default_adapter`, records its ID in `adapter` and its complete declared
+configuration in `adapter_profile`.
 These fields occur together and only on reviews. `adapter_origin`, when present,
 identifies an independently imported named adapter profile with the same provenance
 meaning as an imported Rule. Older plans may omit that provenance.

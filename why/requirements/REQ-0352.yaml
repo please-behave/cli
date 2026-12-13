@@ -6,7 +6,7 @@ description: >-
   source files of an eligible local or imported rule. The input must use the
   normalized Git identity of the project repository or import, the
   repository-relative rule directory, the source-local rule ID, the covered
-  review prompt and knowledge fields, the complete parsed rule.toml as
+  review prompt and knowledge fields, the complete parsed rule.toml excluding its configuration header as
   `definition`, the file manifest of REQ-0376 as `files` and the shared
   files of REQ-0377 as `shared_files`. A rule without a declared version or
   without a rule knowledge document must have no digest. A rule.toml value that the canonical
@@ -19,3 +19,4 @@ decisions:
   - why:DEC-0010
   - why:DEC-0039
   - why:DEC-0040
+  - DEC-0040

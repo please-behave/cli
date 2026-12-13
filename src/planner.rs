@@ -620,7 +620,7 @@ pub fn build_with_context(
     }
     for review in &active {
         if project.review_adapter(review).is_none() {
-            blocking_reasons.push(format!("Review {}: no adapter profile configured; configure .please/adapter.toml or select a named adapter profile", review.id));
+            blocking_reasons.push(format!("Review {}: no adapter profile configured; set default_adapter in .please/config.toml or select a named adapter profile", review.id));
         }
     }
     let mut plan = Plan {

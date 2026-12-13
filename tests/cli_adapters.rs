@@ -19,7 +19,7 @@ fn fixture() -> tempfile::TempDir {
             .unwrap()
             .success()
     );
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
     fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
     support::commit_all(root.path());

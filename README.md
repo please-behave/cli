@@ -72,8 +72,9 @@ please run
 please status
 ```
 
-`init` requires `.please/` to be absent. It creates a passing example check,
-a disabled failing check and a disabled review. The initial run works
+`init` requires `.please/` to be absent. It creates a format 2 project with a passing example check,
+a disabled failing check and a disabled review. Existing format 1 projects
+remain supported. The initial run works
 without an AI provider, but does not yet verify your application's quality.
 
 `sync` validates configuration and asks before applying required Git hook
@@ -81,10 +82,12 @@ changes. It executes no checks or reviews.
 
 ### Add a useful check
 
-For example, create `.please/checks/readme/rule.toml` to require a nonempty
+For example, create `.please/rules/checks/readme/rule.toml` to require a nonempty
 README:
 
 ```toml
+kind = "please-behave/rule"
+format = 2
 id = "repository-readme"
 description = "Require a nonempty README"
 run_at = ["pre-push", "check"]

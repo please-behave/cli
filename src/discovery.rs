@@ -16,6 +16,100 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layout {
+    Legacy,
+    Catalog,
+}
+
+impl Layout {
+    fn rules(self) -> PathBuf {
+        config::path(match self {
+            Self::Legacy => "",
+            Self::Catalog => "rules",
+        })
+    }
+
+    fn sets(self) -> PathBuf {
+        config::path(match self {
+            Self::Legacy => "rule-sets",
+            Self::Catalog => "rulesets",
+        })
+    }
+
+    pub(crate) fn validate(self, root: &Path) -> Result<()> {
+        let incompatible: &[&str] = match self {
+            Self::Legacy => &["rules", "rulesets"],
+            Self::Catalog => &["checks", "reviews", "rule-sets", "adapter.toml"],
+        };
+        for path in incompatible.iter().map(config::path) {
+            match root.join(&path).symlink_metadata() {
+                Ok(_) => self.mixed(&path)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn mixed(self, path: &Path) -> Result<()> {
+        let format = if self == Self::Catalog { 2 } else { 1 };
+        bail!(
+            "mixed configuration layouts: {} is incompatible with .please/config.toml format {format}",
+            path.display()
+        )
+    }
+
+    pub(crate) fn local_rule(self, directory: &Path) -> bool {
+        directory.parent().is_some_and(|parent| {
+            parent == self.rules().join("checks") || parent == self.rules().join("reviews")
+        })
+    }
+}
+
+pub(crate) trait Document: serde::de::DeserializeOwned {
+    const KIND: &'static str;
+}
+
+impl Document for Config {
+    const KIND: &'static str = "please-behave/project";
+}
+impl Document for config::AdapterProfile {
+    const KIND: &'static str = "please-behave/adapter";
+}
+impl Document for RuleDefinition {
+    const KIND: &'static str = "please-behave/rule";
+}
+impl Document for RuleSet {
+    const KIND: &'static str = "please-behave/rule-set";
+}
+
+pub(crate) fn format_two<T: Document + serde::Serialize>(value: &T) -> Result<String> {
+    Ok(format!(
+        "kind = {:?}\nformat = 2\n{}",
+        T::KIND,
+        toml::to_string(value)?
+    ))
+}
+
+fn read_document(root: &Path, path: &Path) -> Result<String> {
+    let full =
+        source_path(root, path).with_context(|| format!("missing or unsafe {}", path.display()))?;
+    config::read_bounded(&full, MAX_METADATA_BYTES)
+}
+
+pub(crate) fn project_document(root: &Path) -> Result<(Config, Layout)> {
+    let path = config::path("config.toml");
+    let (config, layout): (Config, Layout) =
+        parse_configuration(&read_document(root, &path)?, &path, None)?;
+    ensure!(
+        layout == Layout::Catalog || config.default_adapter.is_none(),
+        "{}: default_adapter requires format 2",
+        path.display()
+    );
+    Ok((config, layout))
+}
+
 /// Enumerate declared local inputs without resolving imports or executing tools.
 pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
     fn argument(root: &Path, value: &Path, paths: &mut BTreeSet<PathBuf>) {
@@ -37,13 +131,16 @@ pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
             }
         }
     }
-    fn adapter(root: &Path, path: &Path, paths: &mut BTreeSet<PathBuf>) -> Result<()> {
-        let adapter: config::AdapterProfile = document(root, path)?;
+    fn adapter(
+        root: &Path,
+        path: &Path,
+        adapter: &config::AdapterProfile,
+        paths: &mut BTreeSet<PathBuf>,
+    ) {
         paths.insert(path.to_owned());
         for value in std::iter::once(&adapter.command).chain(&adapter.args) {
             argument(root, Path::new(value), paths);
         }
-        Ok(())
     }
 
     let directory = config::path("");
@@ -52,7 +149,8 @@ pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
     if !root.join(&central).try_exists()? {
         return Ok(paths);
     }
-    let config: Config = document(root, &central)?;
+    let (config, layout) = project_document(root)?;
+    layout.validate(root)?;
     paths.insert(central);
     for import in config.imports {
         parameters(
@@ -64,39 +162,43 @@ pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
             &mut paths,
         );
     }
-    for path in entries(root, &directory.join("rule-sets"))? {
+    for path in local_set_paths(root, layout)? {
+        if layout == Layout::Catalog {
+            let knowledge = path.with_file_name("ruleset.yaml");
+            if root.join(&knowledge).try_exists()? {
+                paths.insert(knowledge);
+            }
+        }
         paths.insert(path);
     }
-    let legacy = directory.join("adapter.toml");
-    if root.join(&legacy).try_exists()? {
-        adapter(root, &legacy, &mut paths)?;
-    }
-    for path in entries(root, &directory.join("adapters"))? {
-        if !root.join(&path).is_dir() {
-            adapter(root, &path, &mut paths)?;
+    if layout == Layout::Legacy {
+        let legacy = directory.join("adapter.toml");
+        if root.join(&legacy).try_exists()? {
+            adapter(root, &legacy, &document(root, &legacy, layout)?, &mut paths);
         }
     }
-    for kind in ["checks", "reviews"] {
-        for dir in entries(root, &directory.join(kind))? {
-            let path = dir.join("rule.toml");
-            let rule: RuleDefinition = document(root, &path)?;
-            paths.insert(path);
-            parameters(
-                root,
-                rule.parameters.into_values().filter_map(|p| p.value),
-                &mut paths,
-            );
-            if let Some(check) = rule.check {
-                for path in check.command.input_paths(root, &root.join(&dir))? {
-                    argument(root, &path, &mut paths);
-                }
+    for (path, _, profile) in local_adapters(root, layout)? {
+        adapter(root, &path, &profile, &mut paths);
+    }
+    for (_, dir) in local_rule_directories(root, layout)? {
+        let path = dir.join("rule.toml");
+        let rule: RuleDefinition = document(root, &path, layout)?;
+        paths.insert(path);
+        parameters(
+            root,
+            rule.parameters.into_values().filter_map(|p| p.value),
+            &mut paths,
+        );
+        if let Some(check) = rule.check {
+            for path in check.command.input_paths(root, &root.join(&dir))? {
+                argument(root, &path, &mut paths);
             }
-            if let Some(review) = rule.review {
-                let prompt = resource(root, &dir, &review.prompt)?;
-                paths.insert(prompt.strip_prefix(root)?.to_path_buf());
-                for path in review.context.iter().map(|c| &c.path) {
-                    argument(root, Path::new(path), &mut paths);
-                }
+        }
+        if let Some(review) = rule.review {
+            let prompt = resource(root, &dir, &review.prompt)?;
+            paths.insert(prompt.strip_prefix(root)?.to_path_buf());
+            for path in review.context.iter().map(|c| &c.path) {
+                argument(root, Path::new(path), &mut paths);
             }
         }
     }
@@ -113,29 +215,64 @@ pub(crate) struct Loaded {
     pub rule_metadata: BTreeMap<String, RuleMetadata>,
     pub diagnostics: Vec<String>,
 }
-pub(crate) fn load(root: &Path) -> Result<Loaded> {
-    let directory = config::path("");
-    let config: Config = document(root, &directory.join("config.toml"))?;
-    let mut sets = Vec::new();
-    for path in entries(root, &directory.join("rule-sets"))? {
+fn local_set_paths(root: &Path, layout: Layout) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for path in entries(root, &layout.sets())? {
         let full = source_path(root, &path)?;
-        if path.file_name().is_some_and(|name| name == "ruleset.yaml") && full.is_file() {
-            continue;
+        if layout == Layout::Catalog {
+            ensure!(
+                full.is_dir(),
+                "{}: expected a Rule Set directory",
+                path.display()
+            );
+            paths.push(path.join("ruleset.toml"));
+        } else if path.file_name().is_some_and(|name| name == "ruleset.yaml") && full.is_file() {
+            paths.push(path);
+        } else {
+            ensure!(
+                full.is_file() && path.extension().is_some_and(|e| e == "toml"),
+                "{}: expected a rule-set TOML file",
+                path.display()
+            );
+            paths.push(path);
         }
-        ensure!(
-            full.is_file() && path.extension().is_some_and(|e| e == "toml"),
-            "{}: expected a rule-set TOML file",
-            path.display()
-        );
-        let set = rule_set(root, &path)?;
-        sets.push((path, set));
+    }
+    Ok(paths)
+}
+
+fn local_rule_directories(root: &Path, layout: Layout) -> Result<Vec<(&'static str, PathBuf)>> {
+    if layout == Layout::Catalog {
+        let collection = layout.rules();
+        match root.join(&collection).symlink_metadata() {
+            Ok(_) => ensure!(
+                source_path(root, &collection)?.is_dir(),
+                "{} must be a directory",
+                collection.display()
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(error) => return Err(error.into()),
+        }
     }
     let mut directories = Vec::new();
     for kind in ["checks", "reviews"] {
-        for dir in entries(root, &directory.join(kind))? {
-            directories.push((kind.to_owned(), dir));
-        }
+        directories.extend(
+            entries(root, &layout.rules().join(kind))?
+                .into_iter()
+                .map(|dir| (kind, dir)),
+        );
     }
+    Ok(directories)
+}
+
+pub(crate) fn load(root: &Path) -> Result<Loaded> {
+    let (config, layout) = project_document(root)?;
+    layout.validate(root)?;
+    let sets = local_set_paths(root, layout)?
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
+        .map(|path| Ok((path.clone(), rule_set(root, &path, layout)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let directories = local_rule_directories(root, layout)?;
     let source = (!directories.is_empty() || !sets.is_empty())
         .then(|| repository_identity::for_local_rule(root, config.publish.as_ref()))
         .flatten();
@@ -143,11 +280,18 @@ pub(crate) fn load(root: &Path) -> Result<Loaded> {
     let mut loaded = load_rules(
         root,
         config,
-        sets,
         directories,
         source.as_deref().zip(index.as_ref().map(Tracked::Index)),
+        layout,
     )?;
-    loaded.adapters = adapters(root, &directory.join("adapters"))?;
+    for (path, mut set) in sets {
+        if layout == Layout::Catalog {
+            resolve_member_paths(root, &mut set, &loaded)
+                .with_context(|| format!("invalid Rule Set {}", path.display()))?;
+        }
+        loaded.rule_sets.push((path, set));
+    }
+    loaded.adapters = local_adapters(root, layout)?;
     Ok(loaded)
 }
 pub(crate) fn load_external(
@@ -157,8 +301,8 @@ pub(crate) fn load_external(
     git: &str,
 ) -> Result<Loaded> {
     let central = selected.join("ruleset.toml");
-    let mut set = rule_set(root, &central)?;
-    let mut directories = std::collections::BTreeMap::new();
+    let mut set = rule_set(root, &central, Layout::Legacy)?;
+    let mut directories = BTreeMap::new();
     for reference in &set.rules {
         let reference = reference.id();
         let directory = source_path(root, Path::new(reference))
@@ -171,18 +315,19 @@ pub(crate) fn load_external(
             .parent()
             .and_then(Path::file_name)
             .and_then(|s| s.to_str());
-        let Some(kind @ ("checks" | "reviews")) = kind else {
-            bail!(
+        let kind = match kind {
+            Some("checks") => "checks",
+            Some("reviews") => "reviews",
+            _ => bail!(
                 "rule reference must name a directory directly under checks/ or reviews/: {reference:?}"
-            );
+            ),
         };
-        directories.insert(directory.strip_prefix(root)?.to_path_buf(), kind.to_owned());
+        directories.insert(directory.strip_prefix(root)?.to_path_buf(), kind);
         ensure!(directories.len() <= MAX_RULES, "at most {MAX_RULES} rules");
     }
     let mut loaded = load_rules(
         root,
         consumer,
-        vec![],
         directories
             .into_iter()
             .map(|(path, kind)| (kind, path))
@@ -190,78 +335,165 @@ pub(crate) fn load_external(
         repository_identity::normalize(git)
             .as_deref()
             .map(|source| (source, Tracked::Snapshot)),
+        Layout::Legacy,
     )?;
-    // External paths select definitions; the shared resolver still operates on IDs.
-    let ids: std::collections::BTreeMap<_, _> = loaded
-        .checks
-        .iter()
-        .map(|(source, rule)| (source.parent().map(Path::to_path_buf), rule.id.clone()))
-        .chain(
-            loaded
-                .reviews
-                .iter()
-                .map(|(source, rule)| (source.parent().map(Path::to_path_buf), rule.id.clone())),
-        )
-        .filter_map(|(directory, id)| Some((directory?, id)))
-        .collect();
-    for reference in &mut set.rules {
-        let directory = source_path(root, Path::new(reference.id()))?;
-        reference
-            .id_mut()
-            .clone_from(&ids[directory.strip_prefix(root)?]);
-    }
-    loaded.adapters = adapters(root, &selected.join("adapters"))?;
+    resolve_member_paths(root, &mut set, &loaded)
+        .with_context(|| format!("invalid Rule Set {}", central.display()))?;
+    loaded.adapters = adapters(root, &selected.join("adapters"), Layout::Legacy, false)?;
     loaded.rule_sets.push((central, set));
     Ok(loaded)
 }
+
+fn resolve_member_paths(root: &Path, set: &mut RuleSet, loaded: &Loaded) -> Result<()> {
+    // The shared assignment resolver works with source-local IDs.
+    let ids: BTreeMap<_, _> = loaded
+        .checks
+        .iter()
+        .map(|(path, rule)| (path, &rule.id))
+        .chain(loaded.reviews.iter().map(|(path, rule)| (path, &rule.id)))
+        .filter_map(|(path, id)| Some((path.parent()?, id)))
+        .collect();
+    for reference in &mut set.rules {
+        let name = reference.id();
+        let directory = source_path(root, Path::new(name))
+            .with_context(|| format!("missing or unsafe rule reference {name:?}"))?;
+        let id = ids
+            .get(directory.strip_prefix(root)?)
+            .with_context(|| format!("unknown rule directory {name:?}"))?;
+        reference.id_mut().clone_from(id);
+    }
+    Ok(())
+}
+
+type AdapterDocuments = Vec<(PathBuf, String, config::AdapterProfile)>;
+
+fn local_adapters(root: &Path, layout: Layout) -> Result<AdapterDocuments> {
+    adapters(root, &config::path("adapters"), layout, true)
+}
+
 fn adapters(
     root: &Path,
     directory: &Path,
-) -> Result<Vec<(PathBuf, String, config::AdapterProfile)>> {
+    layout: Layout,
+    local: bool,
+) -> Result<AdapterDocuments> {
     let mut adapters = Vec::new();
     for path in entries(root, directory)? {
-        // Supporting adapter directories are data, never recursively discovered.
-        if source_path(root, &path)?.is_dir() {
-            continue;
-        }
-        ensure!(
-            path.extension().is_some_and(|e| e == "toml"),
-            "{}: expected an adapter profile TOML file",
-            path.display()
-        );
-        let id = path
-            .file_stem()
+        let is_dir = source_path(root, &path)?.is_dir();
+        let (document_path, id) = if layout == Layout::Catalog {
+            if path.extension().is_some_and(|ext| ext == "toml") && !is_dir {
+                layout.mixed(&path)?;
+            }
+            ensure!(
+                is_dir,
+                "{}: expected an adapter profile directory",
+                path.display()
+            );
+            (path.join("adapter.toml"), path.file_name())
+        } else {
+            if is_dir {
+                if local {
+                    let package = path.join("adapter.toml");
+                    match root.join(&package).symlink_metadata() {
+                        Ok(_) => layout.mixed(&package)?,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                // Legacy adapter directories can hold supporting data.
+                continue;
+            }
+            ensure!(
+                path.extension().is_some_and(|e| e == "toml"),
+                "{}: expected an adapter profile TOML file",
+                path.display()
+            );
+            (path.clone(), path.file_stem())
+        };
+        let id = id
             .and_then(|s| s.to_str())
             .context("adapter profile ID must be UTF-8")?
             .to_owned();
-        let adapter =
-            document(root, &path).with_context(|| format!("invalid adapter profile {id:?}"))?;
-        adapters.push((path, id, adapter));
+        let adapter = document(root, &document_path, layout).with_context(|| {
+            format!(
+                "invalid adapter profile {id:?} ({})",
+                document_path.display()
+            )
+        })?;
+        adapters.push((document_path, id, adapter));
     }
     Ok(adapters)
 }
 
-pub(crate) fn document<T: serde::de::DeserializeOwned>(root: &Path, path: &Path) -> Result<T> {
-    let full =
-        source_path(root, path).with_context(|| format!("missing or unsafe {}", path.display()))?;
-    let text = config::read_bounded(&full, MAX_METADATA_BYTES)?;
-    parse_document(&text, path)
+pub(crate) fn document<T: Document>(root: &Path, path: &Path, layout: Layout) -> Result<T> {
+    parse_document(&read_document(root, path)?, path, layout)
 }
 
-pub(crate) fn parse_document<T: serde::de::DeserializeOwned>(text: &str, path: &Path) -> Result<T> {
-    toml::from_str(text).map_err(|e: toml::de::Error| {
+pub(crate) fn parse_document<T: Document>(text: &str, path: &Path, layout: Layout) -> Result<T> {
+    parse_configuration(text, path, Some(layout)).map(|(value, _)| value)
+}
+
+fn parse_configuration<T: Document>(
+    text: &str,
+    path: &Path,
+    layout: Option<Layout>,
+) -> Result<(T, Layout)> {
+    let mut document = toml::de::DeTable::parse(text)
+        .map_err(|error| anyhow::anyhow!("invalid {}: {}", path.display(), error.message()))?;
+    let table = document.get_mut();
+    let kind = table.remove("kind");
+    let format = table.remove("format");
+    let version = format
+        .as_ref()
+        .and_then(|value| value.get_ref().as_integer())
+        .and_then(|integer| i64::from_str_radix(integer.as_str(), integer.radix()).ok());
+    let layout = layout.unwrap_or(if version == Some(2) {
+        Layout::Catalog
+    } else {
+        Layout::Legacy
+    });
+    let required = layout == Layout::Catalog;
+    if required || kind.is_some() {
+        ensure!(
+            kind.as_ref().and_then(|value| value.get_ref().as_str()) == Some(T::KIND),
+            "{}: expected kind {:?}",
+            path.display(),
+            T::KIND
+        );
+    }
+    ensure!(
+        !required || format.is_some(),
+        "{}: missing format; expected 2",
+        path.display()
+    );
+    if format.is_some() {
+        ensure!(
+            matches!(version, Some(1 | 2)),
+            "{}: unsupported format; expected integer 1 or 2",
+            path.display()
+        );
+    }
+    ensure!(
+        !required || version == Some(2),
+        "{}: local configuration requires format 2",
+        path.display()
+    );
+
+    // The parsed TOML deserializer preserves dates for field validators.
+    let config = T::deserialize(toml::de::Deserializer::from(document)).map_err(|error| {
         for field in config::RemovedPublishField::NAMES {
             let removed = config::RemovedPublishField(field);
-            if e.message() == removed.to_string() {
+            if error.message() == removed.to_string() {
                 return anyhow::Error::new(removed).context(format!("invalid {}", path.display()));
             }
         }
-        anyhow::anyhow!("invalid {}: {}", path.display(), e.message())
-    })
+        anyhow::anyhow!("invalid {}: {}", path.display(), error.message())
+    })?;
+    Ok((config, layout))
 }
 
-fn rule_set(root: &Path, path: &Path) -> Result<RuleSet> {
-    let set: RuleSet = document(root, path)?;
+fn rule_set(root: &Path, path: &Path, layout: Layout) -> Result<RuleSet> {
+    let set: RuleSet = document(root, path, layout)?;
     validate_rule_set_name(&set, path)?;
     rule_set_version(&set, path)?;
     Ok(set)
@@ -343,14 +575,14 @@ fn entries(root: &Path, directory: &Path) -> Result<Vec<PathBuf>> {
 fn load_rules(
     root: &Path,
     config: Config,
-    rule_sets: Vec<(PathBuf, RuleSet)>,
-    directories: Vec<(String, PathBuf)>,
+    directories: Vec<(&str, PathBuf)>,
     source: Option<(&str, Tracked<'_>)>,
+    layout: Layout,
 ) -> Result<Loaded> {
     let mut loaded = Loaded {
         config,
         adapters: vec![],
-        rule_sets,
+        rule_sets: vec![],
         rule_source: source.map(|(source, _)| source.to_owned()),
         checks: vec![],
         reviews: vec![],
@@ -365,7 +597,7 @@ fn load_rules(
             dir.display()
         );
         let path = dir.join("rule.toml");
-        let rule: RuleDefinition = document(root, &path)?;
+        let rule: RuleDefinition = document(root, &path, layout)?;
         let version = rule_version(&rule, &path)?.map(str::to_owned);
         let (metadata, diagnostic) =
             RuleMetadata::from_definition(source, root, &dir, &rule, version.as_deref());
@@ -375,7 +607,7 @@ fn load_rules(
         loaded.diagnostics.extend(diagnostic);
         let name = rule.name.unwrap_or_else(|| rule.id.clone());
         validate_display_name(&name, &path)?;
-        match (kind.as_str(), rule.check, rule.review) {
+        match (kind, rule.check, rule.review) {
             ("checks", Some(check), None) => {
                 ensure!(
                     rule.blocking.is_none(),

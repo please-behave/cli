@@ -703,13 +703,13 @@ fn initialization_is_one_time() {
     assert_eq!(please::init::init(d.path()).unwrap(), 9);
     config::load(d.path()).unwrap();
     assert!(
-        !fs::read_to_string(d.path().join(".please/config.toml"))
+        fs::read_to_string(d.path().join(".please/config.toml"))
             .unwrap()
-            .contains("version")
+            .contains("kind = \"please-behave/project\"\nformat = 2")
     );
     assert!(
         d.path()
-            .join(".please/checks/always-ok/rule.toml")
+            .join(".please/rules/checks/always-ok/rule.toml")
             .is_file()
     );
     assert_eq!(
@@ -1841,4 +1841,127 @@ fn invalid_local_rule_set_names_report_the_definition_path() {
     }
     write(root.path(), path, &format!("{definition}name = 1\n"));
     assert!(error(root.path()).contains(&format!("invalid {path}: invalid type")));
+}
+
+#[test]
+fn format_two_loads_rule_set_members_by_directory() {
+    // @verifies REQ-0192, REQ-0283
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "--quiet"]);
+    support::init_legacy_fixture(root.path());
+    let legacy = root.path().join(".please/config.toml");
+    let text = fs::read_to_string(&legacy).unwrap();
+    fs::write(
+        &legacy,
+        format!("kind = 'please-behave/project'\nformat = 1\n{text}"),
+    )
+    .unwrap();
+    assert_eq!(config::load(root.path()).unwrap().checks.len(), 2);
+
+    fs::remove_dir_all(root.path().join(".please")).unwrap();
+    please::init::init(root.path()).unwrap();
+    let set = ".please/rulesets/quality/ruleset.toml";
+    let definition = "kind = 'please-behave/rule-set'\nformat = 2\nid = 'quality'\ndescription = 'Quality checks'\nrun_at = ['check']\nrules = ['.please/rules/checks/always-ok', { id = './.please/rules/checks/always-ok', run_at = ['pre-push'] }]\n";
+    write(root.path(), set, definition);
+    let loaded = config::load(root.path()).unwrap();
+    assert_eq!(loaded.rule_sets[0].id, "quality");
+    for point in ["check", "pre-push"] {
+        let plan = planner::build(&loaded, Some(point), false).unwrap().plan;
+        assert!(plan.scheduled.iter().any(|rule| rule.id == "always-ok"));
+    }
+
+    write(
+        root.path(),
+        set,
+        &definition.replace(".please/rules/checks/always-ok", "always-ok"),
+    );
+    let error = error(root.path());
+    assert!(
+        error.contains(set) && error.contains("always-ok"),
+        "{error}"
+    );
+}
+
+#[test]
+fn mixing_configuration_layouts_identifies_the_incompatible_path() {
+    // @verifies REQ-0283, REQ-0284
+    for (format, path) in [
+        (1, ".please/rules"),
+        (1, ".please/rulesets"),
+        (1, ".please/adapters/example/adapter.toml"),
+        (2, ".please/checks"),
+        (2, ".please/reviews"),
+        (2, ".please/rule-sets"),
+        (2, ".please/adapter.toml"),
+        (2, ".please/adapters/example.toml"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        git(root.path(), &["init", "--quiet"]);
+        write(
+            root.path(),
+            ".please/config.toml",
+            &format!("kind = 'please-behave/project'\nformat = {format}\nproject = 'Example'\n"),
+        );
+        write(root.path(), path, "");
+        let error = error(root.path());
+        assert!(error.contains("mixed configuration layouts"), "{error}");
+        assert!(error.contains(path), "{error}");
+    }
+}
+
+#[test]
+fn format_two_reports_invalid_headers_at_the_document() {
+    // @verifies REQ-0284, REQ-0331
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "--quiet"]);
+    please::init::init(root.path()).unwrap();
+    for (path, definition, kind) in [
+        (".please/config.toml", "project = 'Example'\n", "project"),
+        (
+            ".please/rules/checks/always-ok/rule.toml",
+            "id = 'always-ok'\n",
+            "rule",
+        ),
+        (
+            ".please/rulesets/quality/ruleset.toml",
+            "id = 'quality'\n",
+            "rule-set",
+        ),
+    ] {
+        let full = root.path().join(path);
+        let original = fs::read_to_string(&full).ok();
+        for (header, expected) in [
+            ("format = 2\n".to_owned(), "expected kind"),
+            (
+                "kind = 'please-behave/adapter'\nformat = 2\n".to_owned(),
+                "expected kind",
+            ),
+            (
+                format!("kind = 'please-behave/{kind}'\nformat = 3\n"),
+                "unsupported format",
+            ),
+            (
+                format!("kind = 'please-behave/{kind}'\nformat = 2.0\n"),
+                "unsupported format",
+            ),
+        ] {
+            write(root.path(), path, &format!("{header}{definition}"));
+            let error = error(root.path());
+            assert!(error.contains(path) && error.contains(expected), "{error}");
+        }
+        if kind != "project" {
+            write(
+                root.path(),
+                path,
+                &format!("kind = 'please-behave/{kind}'\n{definition}"),
+            );
+            let error = error(root.path());
+            assert!(error.contains(path) && error.contains("format"), "{error}");
+        }
+        if let Some(original) = original {
+            fs::write(full, original).unwrap();
+        } else {
+            fs::remove_dir_all(full.parent().unwrap()).unwrap();
+        }
+    }
 }

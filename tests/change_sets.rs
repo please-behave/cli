@@ -24,7 +24,7 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "-q", "--initial-branch=main"]);
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     support::configure_adapter(root.path());
     fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
     fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();

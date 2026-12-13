@@ -45,7 +45,10 @@ fn project_contract(schema: &Value, config: &config::Config) {
             .fold(schema, |node, key| &node["properties"][key]);
         if let Some(object) = value.as_object() {
             let properties = declaration["properties"].as_object().unwrap();
-            assert!(properties.keys().eq(object.keys()), "{pointer}");
+            let keys = properties.keys().filter(|key| {
+                !path.is_empty() || !matches!(key.as_str(), "kind" | "format" | "default_adapter")
+            });
+            assert!(keys.eq(object.keys()), "{pointer}");
         }
     }
     for path in paths {
@@ -94,7 +97,7 @@ fn project_contract(schema: &Value, config: &config::Config) {
     }
 }
 
-fn project() -> TempDir {
+fn project_with(init: impl FnOnce(&std::path::Path)) -> TempDir {
     let root = tempfile::tempdir().unwrap();
     assert!(
         support::command("git")
@@ -104,14 +107,27 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    please::init::init(root.path()).unwrap();
+    init(root.path());
     support::commit_all(root.path());
     root
 }
+fn project() -> TempDir {
+    project_with(support::init_legacy_fixture)
+}
+
 #[test]
 fn initialized_configuration_matches_project_and_rule_schemas() {
     // @verifies REQ-0327: the initialized configuration follows the configuration contracts.
-    let root = project();
+    let root = project_with(|root| {
+        please::init::init(root).unwrap();
+    });
+    let generated = fs::read_to_string(root.path().join(".please/config.toml")).unwrap();
+    jsonschema::validator_for(&project_schema())
+        .unwrap()
+        .validate(
+            &serde_json::to_value(toml::from_str::<toml::Table>(&generated).unwrap()).unwrap(),
+        )
+        .unwrap();
     let mut config = config::load(root.path()).unwrap().config;
     assert!(config.publish.is_none());
     let schema = project_schema();
@@ -129,9 +145,9 @@ fn initialized_configuration_matches_project_and_rule_schemas() {
         .validate(&serde_json::to_value(&config).unwrap())
         .unwrap();
     for rule in [
-        "checks/always-ok/rule.toml",
-        "checks/deliberately-failing/rule.toml",
-        "reviews/product-consistency/rule.toml",
+        "rules/checks/always-ok/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
+        "rules/reviews/product-consistency/rule.toml",
     ] {
         support::assert_rule_contract(
             &fs::read_to_string(root.path().join(".please").join(rule)).unwrap(),

@@ -33,7 +33,7 @@ For versioned rules with a knowledge document, the CLI uses scheme 2 of the
 The rule directory path is relative to the repository that holds the rule.
 The CLI derives the source from the project's network Git origin or the
 configured network Git selector of the import. The digest also covers the
-complete parsed `rule.toml` and, under
+complete parsed `rule.toml` without its configuration header and, under
 [REQ-0376](../../requirements/REQ-0376.yaml), the content hashes of the other
 Git-tracked files of the rule directory and of the shared paths that the
 rule declares under [REQ-0377](../../requirements/REQ-0377.yaml).

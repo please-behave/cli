@@ -34,7 +34,7 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn project() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
-    please::init::init(root.path()).unwrap();
+    support::init_legacy_fixture(root.path());
     support::commit_all(root.path());
     support::configure_adapter(root.path());
     fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
@@ -457,4 +457,77 @@ print(json.dumps({'protocol_version':1,'reason':'Evidence inspected','findings':
     )
     .unwrap();
     assert_eq!(result.overall, Status::Pass, "{:?}", result.results);
+}
+
+#[test]
+fn format_two_resolves_default_and_named_adapter_packages() {
+    // @verifies REQ-0214, REQ-0284, REQ-0339
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    git(root, &["init", "--quiet"]);
+    write(
+        root,
+        ".please/config.toml",
+        "kind = 'please-behave/project'\nformat = 2\nproject = 'Example'\ndefault_adapter = 'quality'\n",
+    );
+    let profile = "command = 'fake-adapter'\ntimeout_seconds = 17\n";
+    for id in ["quality", "fast"] {
+        write(
+            root,
+            &format!(".please/adapters/{id}/adapter.toml"),
+            &format!(
+                "kind = 'please-behave/adapter'\nformat = 2\n{profile}[parameters]\nlabel = '{id}'\n"
+            ),
+        );
+    }
+    for (id, reference) in [("default", ""), ("named", "adapter = 'fast'\n")] {
+        write(
+            root,
+            &format!(".please/rules/reviews/{id}/rule.toml"),
+            &format!(
+                "kind = 'please-behave/rule'\nformat = 2\nid = '{id}'\ndescription = 'Review evidence'\nrun_at = ['check']\n[review]\n{reference}prompt = 'prompt.md'\n"
+            ),
+        );
+        write(
+            root,
+            &format!(".please/rules/reviews/{id}/prompt.md"),
+            "Inspect evidence.\n",
+        );
+    }
+    support::commit_all(root);
+    write(root, "evidence", "Evidence\n");
+    let adapter = Recording(Mutex::new(vec![]));
+    let report = please::verify_project_at(
+        config::load(root).unwrap(),
+        &adapter,
+        please::VerificationMode::AllRules,
+        Some("check"),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.overall, Status::Pass);
+    assert_eq!(report.results[0].adapter.as_deref(), Some("quality"));
+    assert_eq!(report.results[1].adapter.as_deref(), Some("fast"));
+
+    let path = ".please/adapters/quality/adapter.toml";
+    for header in ["", "kind = 'please-behave/rule'\nformat = 2\n"] {
+        write(root, path, &format!("{header}{profile}"));
+        let error = format!("{:#}", config::load(root).unwrap_err());
+        assert!(
+            error.contains(path) && error.contains("expected kind"),
+            "{error}"
+        );
+    }
+    write(
+        root,
+        path,
+        &format!(
+            "kind = 'please-behave/adapter'\nformat = 2\n{profile}[parameters]\ninvalid = 2026-01-01\n"
+        ),
+    );
+    let error = format!("{:#}", config::load(root).unwrap_err());
+    assert!(
+        error.contains(path) && error.contains("TOML dates"),
+        "{error}"
+    );
 }

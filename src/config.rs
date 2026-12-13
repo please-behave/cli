@@ -31,6 +31,8 @@ pub fn path(relative: impl AsRef<Path>) -> PathBuf {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub project: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_adapter: Option<String>,
     #[serde(default)]
     pub execution: Execution,
     #[serde(default)]
@@ -749,6 +751,7 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
         Ok(_) => Some(crate::discovery::document(
             &root,
             &self::path("adapter.toml"),
+            crate::discovery::Layout::Legacy,
         )?),
     };
     if let Some(adapter) = &adapter {
@@ -833,8 +836,17 @@ pub(crate) fn validate_adapter(adapter: &AdapterProfile) -> Result<()> {
 }
 
 impl Project {
-    pub(crate) fn resolve_adapters(&self) -> Result<()> {
-        for review in &self.reviews {
+    pub(crate) fn resolve_adapters(&mut self) -> Result<()> {
+        if let Some(id) = &self.config.default_adapter {
+            ensure!(
+                self.adapters.contains_key(id),
+                ".please/config.toml: unknown default adapter profile {id:?}"
+            );
+        }
+        for review in &mut self.reviews {
+            if review.adapter.is_none() {
+                review.adapter.clone_from(&self.config.default_adapter);
+            }
             if let Some(id) = &review.adapter {
                 ensure!(
                     self.adapters.contains_key(id),

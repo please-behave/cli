@@ -147,7 +147,7 @@ impl Fixture {
         fs::create_dir(&cache).unwrap();
         git(&root, &["init", "--quiet", "--initial-branch=main"]);
         git(&remote, &["init", "--quiet", "--initial-branch=main"]);
-        please::init::init(&root).unwrap();
+        support::init_legacy_fixture(&root);
         support::commit_all(&root);
         support::configure_adapter(&root);
         write(
@@ -1471,7 +1471,7 @@ fn separate_projects_resolving_concurrently_share_one_cache() {
     let second = f.root.with_file_name("second");
     fs::create_dir(&second).unwrap();
     git(&second, &["init", "--quiet"]);
-    please::init::init(&second).unwrap();
+    support::init_legacy_fixture(&second);
     fs::copy(
         f.root.join(".please/config.toml"),
         second.join(".please/config.toml"),
@@ -3589,4 +3589,38 @@ fn repositories_are_identified_by_lexically_normalized_location() {
         std::os::unix::fs::symlink(&f.remote, &alias).unwrap();
         assert_eq!(identity(alias.to_str().unwrap()), canonical);
     }
+}
+
+#[test]
+fn imports_accept_headerless_and_version_two_definitions() {
+    // @verifies REQ-0192, REQ-0284, REQ-0331
+    let f = Fixture::new();
+    let set = "repository/ruleset.toml";
+    let rule = "repository/checks/required-files/rule.toml";
+    let original = f.load(true).unwrap().checks.len();
+    let legacy = git(&f.remote, &["rev-parse", "HEAD"]);
+    f.imports(&[("repository", &legacy)]);
+    assert_eq!(f.load(true).unwrap().checks.len(), original + 1);
+
+    for (path, kind) in [(set, "rule-set"), (rule, "rule")] {
+        let text = fs::read_to_string(f.remote.join(path)).unwrap();
+        write(
+            &f.remote,
+            path,
+            &format!("kind = 'please-behave/{kind}'\nformat = 2\n{text}"),
+        );
+    }
+    let current = commit(&f.remote);
+    f.imports(&[("repository", &current)]);
+    assert_eq!(f.load(true).unwrap().checks.len(), original + 1);
+
+    let text = fs::read_to_string(f.remote.join(rule)).unwrap();
+    write(&f.remote, rule, &text.replace("format = 2", "format = 3"));
+    let invalid = commit(&f.remote);
+    f.imports(&[("repository", &invalid)]);
+    let error = format!("{:#}", f.load(true).unwrap_err());
+    assert!(
+        error.contains(rule) && error.contains("unsupported format"),
+        "{error}"
+    );
 }

@@ -98,7 +98,7 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
         );
         let rules_ref = commit(&rules);
         let adapter_ref = commit(&adapters);
-        please::init::init(&consumer).unwrap();
+        support::init_legacy_fixture(&consumer);
         support::commit_all(&consumer);
         fs::remove_dir_all(consumer.join(".please/checks")).unwrap();
         fs::remove_dir_all(consumer.join(".please/reviews")).unwrap();

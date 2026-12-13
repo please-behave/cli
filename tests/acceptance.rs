@@ -34,7 +34,7 @@ fn git(root: &Path, args: &[&str]) {
 fn project() -> TempDir {
     let dir = tempdir().unwrap();
     git(dir.path(), &["init", "--quiet"]);
-    please::init::init(dir.path()).unwrap();
+    support::init_legacy_fixture(dir.path());
     support::configure_adapter(dir.path());
     support::commit_all(dir.path());
     dir
@@ -526,10 +526,10 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     for file in [
         "config.toml",
         "README.md",
-        "checks/always-ok/rule.toml",
-        "checks/deliberately-failing/rule.toml",
-        "reviews/product-consistency/rule.toml",
-        "reviews/product-consistency/prompt.md",
+        "rules/checks/always-ok/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
+        "rules/reviews/product-consistency/rule.toml",
+        "rules/reviews/product-consistency/prompt.md",
         "reports/.gitignore",
     ] {
         assert!(path(root, file).is_file(), "{file}");
@@ -538,7 +538,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     let readme = fs::read_to_string(path(root, "README.md")).unwrap();
     for expected in [
         "`config.toml`",
-        "checks, and reviews",
+        "`rules/`",
         "`reports/`",
         "https://please-behave.github.io/docs/cli.html",
     ] {
@@ -552,7 +552,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     );
     assert!(!path(root, "reports/1.json").exists());
     fs::write(path(root, "config.toml"), "personal edits").unwrap();
-    assert!(!path(root, "adapter.toml").exists());
+    assert!(!path(root, "adapters").exists());
     let output = cli(root, &["init"]);
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(output.stdout, [] as [u8; 0]);
@@ -560,7 +560,7 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
         output.stderr,
         b"Please Behave: ERROR: Already initialized (.please/ exists).\n"
     );
-    assert!(!path(root, "adapter.toml").exists());
+    assert!(!path(root, "adapters").exists());
     assert_eq!(
         fs::read_to_string(path(root, "config.toml")).unwrap(),
         "personal edits"
@@ -651,7 +651,6 @@ fn predecessor_configuration_is_not_loaded_or_modified() {
     );
     assert!(config::load(root.path()).is_err());
     please::init::init(root.path()).unwrap();
-    support::configure_adapter(root.path());
     assert!(root.path().join(".please/config.toml").is_file());
     assert!(config::load(root.path()).is_ok());
     assert_eq!(
@@ -1220,7 +1219,6 @@ fn no_root_detection_or_git_mutation() {
     let d = tempdir().unwrap();
     git(d.path(), &["init", "--quiet"]);
     please::init::init(d.path()).unwrap();
-    support::configure_adapter(d.path());
     let head = fs::read(d.path().join(".git/HEAD")).unwrap();
     please::verify(d.path(), &Never).unwrap();
     assert_eq!(fs::read(d.path().join(".git/HEAD")).unwrap(), head);

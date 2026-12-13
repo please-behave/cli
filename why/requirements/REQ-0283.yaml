@@ -3,8 +3,8 @@ name: Configuration Lives In Project TOML
 area: configuration
 description: >-
   Please must read the project configuration only from TOML files below the
-  lowercase `.please` directory at the locations that the configuration
-  reference defines, and must never interpret any other file, including
+  lowercase `.please` directory at the locations defined for the project document's declared format, and
+  must never interpret any other file, including
   supporting files in a rule directory, as configuration.
 rationale: >-
   Everything that governs a project stays readable, reviewable and versioned
@@ -12,3 +12,4 @@ rationale: >-
   enforced.
 decisions:
   - DEC-0005
+  - DEC-0040

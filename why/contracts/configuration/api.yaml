@@ -1,6 +1,6 @@
 id: API-0005
 name: Governance Configuration
-version: 1
+version: 2
 contracts:
   - id: CON-0010
     name: Configuration Discovery and Validation
@@ -17,6 +17,8 @@ contracts:
       - REQ-0286
       - REQ-0326
       - REQ-0327
+      - REQ-0331
+      - REQ-0332
       - REQ-0344
       - REQ-0359
       - REQ-0362
@@ -39,6 +41,7 @@ contracts:
       - REQ-0152
       - REQ-0185
       - REQ-0208
+      - REQ-0214
       - REQ-0249
       - REQ-0284
       - REQ-0327

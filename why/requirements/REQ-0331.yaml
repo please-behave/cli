@@ -2,8 +2,8 @@ id: REQ-0331
 name: Readers Accept Only the Declared Version
 area: configuration
 description: >-
-  Readers of versioned formats must accept only the compatibility version that
-  their API declares, with the same structural and semantic validation, and
+  Readers of versioned formats must accept only compatibility versions explicitly supported by
+  their API contract, with the same structural and semantic validation, and
   must reject unsupported versions and invalid version types without retrying
   or falling back to another version.
 rationale: >-
