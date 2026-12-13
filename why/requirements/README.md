@@ -147,7 +147,7 @@ from this obligation.
 A requirement that cannot reasonably be verified by an automated test carries
 a `test_exemption` with the concrete reason: it has no observable behavior to
 assert, or another named mechanism verifies it, such as a rule under
-`.please/checks/` or a release workflow. Difficulty alone is not a reason.
+`.please/rules/checks/` or a release workflow. Difficulty alone is not a reason.
 
 ## What the check cannot see
 

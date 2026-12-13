@@ -23,7 +23,7 @@ ignore = [
   "S603", # The tests launch the trusted interpreter with controlled arguments.
 ]
 # The smoke scripts are command-line programs that verify the binary under test.
-".please/checks/*-smoke/smoke.py" = [
+".please/rules/checks/*-smoke/smoke.py" = [
   "S101", # An assertion is the verdict about the binary under test.
   "S603", # The script runs the binary under test and git with controlled arguments.
   "S607", # The script resolves git and cargo from PATH on purpose.
@@ -37,7 +37,7 @@ ignore = [
   "BLE001", # A crash is a technical failure, never a FAIL verdict.
 ]
 # The runner is a command-line program with a technical-failure exit.
-".please/checks/python-tests/run.py" = [
+".please/rules/checks/python-tests/run.py" = [
   "T201", # Printing errors is the interface of the script.
   "BLE001", # A crash is a technical failure, never a FAIL verdict.
 ]

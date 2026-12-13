@@ -20,7 +20,7 @@ code:
   - src/**
 tests:
   - tests/**
-  - .please/checks/**/test_*.py
+  - .please/rules/checks/**/test_*.py
   - .github/scripts/test_*.py
   - tools/**/test_*.py
 docs:

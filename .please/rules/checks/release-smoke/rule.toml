@@ -1,3 +1,5 @@
+kind = "please-behave/rule"
+format = 2
 id = "release-smoke"
 version = "1.2"
 name = "Release smoke test"
@@ -5,5 +7,5 @@ description = "The release candidate executable passes its smoke test"
 run_at = ["release"]
 
 [check]
-command = "python3 .please/checks/native-smoke/smoke.py"
+command = "python3 .please/rules/checks/native-smoke/smoke.py"
 timeout_seconds = 120

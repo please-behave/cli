@@ -1,12 +1,12 @@
 # Please Behave repository rules
 
-This repository uses unversioned deterministic Rules with the pinned external
+This repository uses versioned deterministic Rules with the pinned external
 Rule Sets of `config.toml`. The imported repository-conventions set also runs two advisory Reviews through the
 independently imported Gemini Flash-Lite adapter profile: a header-only wording Review at
 commit-msg and a conditional AGENTS.md quality Review that runs only at check.
 Pre-commit, pre-push and release points select checks only.
 
-`checks/*/rule.toml` defines local Rules using string commands for installed
+`rules/checks/*/rule.toml` defines local Rules using string commands for installed
 tools and consumer-root scripts. Cargo and Python helper tests each have one Rule
 and run at pre-push and again in CI. Cargo build and test commands
 explicitly select offline mode. Every local Rule has a display name and a
