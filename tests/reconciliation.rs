@@ -33,18 +33,18 @@ fn ok(output: Output) -> Output {
 fn project(points: &[&str]) -> TempDir {
     let root = tempfile::tempdir().unwrap();
     ok(git(root.path(), &["init", "--quiet"]));
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
-    fs::write(
-        root.path().join(".please/config.toml"),
-        "project = 'My_App'\n[execution_points]\ncustom = ['first', 'second']\n",
-    )
-    .unwrap();
+    support::write(
+        root.path(),
+        ".please/config.toml",
+        "project = 'My_App'\ndefault_adapter = 'default'\n[execution_points]\ncustom = ['first', 'second']\n",
+    );
     assignments_write(root.path(), points);
     root
 }
 fn assignments_write(root: &Path, points: &[&str]) {
-    let path = root.join(".please/checks/always-ok/rule.toml");
+    let path = root.join(".please/rules/checks/always-ok/rule.toml");
     let mut rule: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     rule["run_at"] = toml::Value::Array(
         points
@@ -98,7 +98,7 @@ fn hooked_git(root: &Path, args: &[&str]) -> Output {
 }
 fn checker(root: &Path, script: &str) {
     fs::write(root.join("checker.sh"), script).unwrap();
-    let path = root.join(".please/checks/always-ok/rule.toml");
+    let path = root.join(".please/rules/checks/always-ok/rule.toml");
     let rule: toml::Value = toml::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let points: Vec<_> = rule["run_at"]
         .as_array()
@@ -291,7 +291,7 @@ fn obsolete_hooks_are_rejected_and_adapter_validation_is_preserved() {
         assert!(!hook(root.path(), "pre-commit").exists());
     }
     fs::write(path, original).unwrap();
-    let adapter = root.path().join(".please/adapter.toml");
+    let adapter = root.path().join(".please/adapters/default/adapter.toml");
     let original = fs::read_to_string(&adapter).unwrap();
     for bad in [
         format!("{original}unsupported = true\n"),
@@ -845,7 +845,7 @@ fn auto_approve_reconciles_noninteractively_without_executing_rules() {
             .unwrap()
     );
     // A fresh CI job can execute after setup without another approval.
-    let path = root.path().join(".please/checks/always-ok/rule.toml");
+    let path = root.path().join(".please/rules/checks/always-ok/rule.toml");
     fs::write(
         &path,
         fs::read_to_string(&path)
@@ -909,7 +909,6 @@ fn fixed_hooks_select_only_their_own_effective_rules() {
     // @verifies REQ-0147: each managed hook runs only its own point and rejects a mismatched association.
     let root = project(&["check", "first"]);
     // A local Rule Set overrides the Rule's own custom assignment.
-    fs::create_dir_all(root.path().join(".please/rule-sets")).unwrap();
     support::check_args(
         root.path(),
         "set-rule",
@@ -917,7 +916,11 @@ fn fixed_hooks_select_only_their_own_effective_rules() {
         "@context",
         &point_is("commit-msg"),
     );
-    fs::write(root.path().join(".please/rule-sets/message.toml"), "id = 'message'\ndescription = 'Message checks'\nrules = ['set-rule']\nrun_at = ['commit-msg']\n").unwrap();
+    support::write(
+        root.path(),
+        ".please/rulesets/message/ruleset.toml",
+        "id = 'message'\ndescription = 'Message checks'\nrules = ['.please/rules/checks/set-rule']\nrun_at = ['commit-msg']\n",
+    );
     for event in ["pre-commit", "pre-push"] {
         support::check_args(root.path(), event, &[event], "@context", &point_is(event));
     }

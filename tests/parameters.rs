@@ -26,13 +26,13 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::commit_all(root.path());
     support::configure_adapter(root.path());
     root
 }
 fn parameters(root: &Path, id: &str, text: &str) {
-    let path = root.join(format!(".please/checks/{id}/rule.toml"));
+    let path = root.join(format!(".please/rules/checks/{id}/rule.toml"));
     let mut rule = fs::read_to_string(&path).unwrap();
     rule.push_str(text);
     fs::write(path, rule).unwrap();
@@ -71,7 +71,7 @@ test -z "$(env | grep '^PLEASE_' | grep -v '^PLEASE_ACTIVE_HOOK=' || true)" || e
     );
     write(
         root.path(),
-        ".please/checks/parameters/resource.txt",
+        ".please/rules/checks/parameters/resource.txt",
         "bundled\n",
     );
     parameters(
@@ -92,7 +92,9 @@ type = 'file'
     );
     assert_eq!(run(root.path()).overall, Status::Pass);
     // Root-level parameter files work too.
-    let path = root.path().join(".please/checks/parameters/rule.toml");
+    let path = root
+        .path()
+        .join(".please/rules/checks/parameters/rule.toml");
     write(root.path(), ".commit-scopes", "cli\n");
     fs::write(
         &path,
@@ -174,7 +176,8 @@ fn invalid_parameters_are_named_execution_errors() {
         check(root.path(), "invalid", &["check"], "touch executed");
         parameters(root.path(), "invalid", &format!("\n{declarations}\n"));
         support::assert_rule_contract(
-            &fs::read_to_string(root.path().join(".please/checks/invalid/rule.toml")).unwrap(),
+            &fs::read_to_string(root.path().join(".please/rules/checks/invalid/rule.toml"))
+                .unwrap(),
         );
         let report = run(root.path());
         assert_eq!(report.overall, Status::Error, "{declarations}");
@@ -233,7 +236,7 @@ fn disabled_rules_do_not_resolve_parameters_or_missing_implementations() {
         "disabled",
         "\n[parameters.scope]\ntype = 'file'\nrequired = true\n",
     );
-    let path = root.path().join(".please/checks/disabled/rule.toml");
+    let path = root.path().join(".please/rules/checks/disabled/rule.toml");
     fs::write(
         &path,
         fs::read_to_string(&path)
@@ -241,7 +244,7 @@ fn disabled_rules_do_not_resolve_parameters_or_missing_implementations() {
             .replace("enabled = true", "enabled = false"),
     )
     .unwrap();
-    fs::remove_file(root.path().join(".please/checks/disabled/entrypoint")).unwrap();
+    fs::remove_file(root.path().join(".please/rules/checks/disabled/entrypoint")).unwrap();
     let report = run(root.path());
     assert!(report.results.is_empty());
     assert_eq!(report.overall, Status::Pass);
@@ -260,7 +263,7 @@ fn outcomes_distinguish_violations_from_missing_processes_scripts_and_signals() 
     ] {
         let root = project();
         check(root.path(), "outcome", &["check"], script);
-        let path = root.path().join(".please/checks/outcome/rule.toml");
+        let path = root.path().join(".please/rules/checks/outcome/rule.toml");
         fs::write(
             &path,
             fs::read_to_string(&path).unwrap().replace(
@@ -293,7 +296,7 @@ fn outcomes_distinguish_violations_from_missing_processes_scripts_and_signals() 
     }
     let root = project();
     check(root.path(), "missing", &["check"], "exit 0");
-    fs::remove_file(root.path().join(".please/checks/missing/entrypoint")).unwrap();
+    fs::remove_file(root.path().join(".please/rules/checks/missing/entrypoint")).unwrap();
     let report = run(root.path());
     assert_eq!(report.results[0].status, Status::Error);
     assert!(report.results[0].reason.contains("entrypoint"));
@@ -315,14 +318,14 @@ fn review(root: &Path, id: &str, parameter: &str) {
     write(root, "evidence", "Evidence\n");
     write(
         root,
-        &format!(".please/reviews/{id}/rule.toml"),
+        &format!(".please/rules/reviews/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Review parameters'\nblocking = false\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n{parameter}"
         ),
     );
     write(
         root,
-        &format!(".please/reviews/{id}/prompt.md"),
+        &format!(".please/rules/reviews/{id}/prompt.md"),
         "Review the configured evidence.",
     );
 }
@@ -402,7 +405,7 @@ fn adapter_subprocess_receives_only_its_call_parameters_and_clears_inherited_val
     let root = project();
     write(
         root.path(),
-        ".please/adapter.toml",
+        ".please/adapters/default/adapter.toml",
         "command = 'fake-adapter'\ntimeout_seconds = 5\n[parameters]\nlabel = 'adapter setting'\n",
     );
     review(
@@ -553,13 +556,13 @@ fn execution_errors_fail_closed_for_explicit_points_ci_and_managed_hooks() {
 fn missing_and_disabled_review_prompts_produce_execution_errors_only_when_selected() {
     let root = project();
     review(root.path(), "missing", "");
-    fs::remove_file(root.path().join(".please/reviews/missing/prompt.md")).unwrap();
+    fs::remove_file(root.path().join(".please/rules/reviews/missing/prompt.md")).unwrap();
     let report = run(root.path());
     assert_eq!(report.overall, Status::Error);
     assert_eq!(report.results[0].id, "missing");
     assert!(report.results[0].reason.contains("prompt"));
     assert!(report.results[0].configuration_error);
-    let path = root.path().join(".please/reviews/missing/rule.toml");
+    let path = root.path().join(".please/rules/reviews/missing/rule.toml");
     fs::write(
         &path,
         fs::read_to_string(&path)

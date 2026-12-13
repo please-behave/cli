@@ -28,7 +28,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
     support::write(root.path(), ".gitignore", ".please/reports/\n");
     support::check(root.path(), "first", &["check"], "exit 0");
@@ -36,7 +36,9 @@ fn project() -> TempDir {
     root
 }
 fn named(root: &TempDir, id: &str, name: &str) {
-    let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+    let path = root
+        .path()
+        .join(format!(".please/rules/checks/{id}/rule.toml"));
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
         path,
@@ -71,7 +73,7 @@ fn names_are_saved_without_changing_identity_and_disambiguated_consistently() {
             .collect::<Vec<_>>(),
         ["first", "second"]
     );
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
     let saved = report::read(root.path()).unwrap();
     assert_eq!(saved.plan.display_names(), names);
     assert!(terminal::render(&saved, false).contains("Validation [local] #2"));
@@ -101,7 +103,7 @@ fn invalid_names_are_rejected_including_disabled_rules() {
     ] {
         let root = project();
         named(&root, "first", &name);
-        let path = root.path().join(".please/checks/first/rule.toml");
+        let path = root.path().join(".please/rules/checks/first/rule.toml");
         fs::write(
             &path,
             fs::read_to_string(&path)

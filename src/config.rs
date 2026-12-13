@@ -406,7 +406,6 @@ pub struct Trigger {
 pub struct Project {
     pub root: PathBuf,
     pub config: Config,
-    pub adapter: Option<AdapterProfile>,
     pub adapters: BTreeMap<String, AdapterProfile>,
     pub external_adapters: BTreeMap<String, crate::external::AdapterSource>,
     pub checks: Vec<Check>,
@@ -745,18 +744,6 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
     let assignments = assignments(&loaded);
     let config = loaded.config;
     validate_settings(&config)?;
-    let adapter = match root.join(self::path("adapter.toml")).symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-        Ok(_) => Some(crate::discovery::document(
-            &root,
-            &self::path("adapter.toml"),
-            crate::discovery::Layout::Legacy,
-        )?),
-    };
-    if let Some(adapter) = &adapter {
-        validate_adapter(adapter).context("adapter.toml")?;
-    }
     let adapters = validated_adapters(loaded.adapters)?;
     let mut ids = BTreeSet::new();
     let mut checks = Vec::new();
@@ -790,7 +777,6 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
     Ok(Project {
         root,
         config,
-        adapter,
         adapters,
         external_adapters: BTreeMap::new(),
         checks,
@@ -803,7 +789,6 @@ pub(crate) fn validate(root: PathBuf, loaded: crate::discovery::Loaded) -> Resul
     })
 }
 
-/// Shared validation for legacy and named configurations.
 pub(crate) fn validate_adapter(adapter: &AdapterProfile) -> Result<()> {
     nonempty(&adapter.command, "adapter command")?;
     ensure!(
@@ -860,9 +845,6 @@ impl Project {
 
     #[must_use]
     pub fn review_adapter(&self, review: &Review) -> Option<&AdapterProfile> {
-        match &review.adapter {
-            Some(id) => self.adapters.get(id),
-            None => self.adapter.as_ref(),
-        }
+        review.adapter.as_ref().and_then(|id| self.adapters.get(id))
     }
 }

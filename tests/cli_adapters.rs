@@ -19,9 +19,9 @@ fn fixture() -> tempfile::TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
-    fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
+    support::init_fixture(root.path());
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/reviews")).unwrap();
     support::commit_all(root.path());
     write(root.path(), "evidence", "Evidence\n");
     root
@@ -29,21 +29,21 @@ fn fixture() -> tempfile::TempDir {
 fn review(root: &Path, id: &str, adapter: &str, point: &str) {
     write(
         root,
-        &format!(".please/reviews/{id}/rule.toml"),
+        &format!(".please/rules/reviews/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Inspect evidence'\nrun_at = [{point:?}]\n[review]\nadapter = {adapter:?}\nprompt = 'prompt.md'\n"
         ),
     );
     write(
         root,
-        &format!(".please/reviews/{id}/prompt.md"),
+        &format!(".please/rules/reviews/{id}/prompt.md"),
         "Unique review instructions\n",
     );
 }
 fn adapter(root: &Path, id: &str, mode: &str, requirements: &str) {
     write(
         root,
-        &format!(".please/adapters/{id}.toml"),
+        &format!(".please/adapters/{id}/adapter.toml"),
         &format!(
             "command = './tool'\nargs = [{mode:?}, '$HOME', '$(false)', '|', '']\ntimeout_seconds = 1\n[parameters]\nlabel = {id:?}\n{requirements}"
         ),
@@ -267,7 +267,7 @@ fn process_and_response_errors_never_pass_and_keep_original_output() {
             // Larger than the pipe capacity: stdin must remain inside the deadline.
             write(
                 root.path(),
-                ".please/reviews/a/prompt.md",
+                ".please/rules/reviews/a/prompt.md",
                 &format!("Unique review instructions\n{}", "\\\n".repeat(14000)),
             );
         }
@@ -341,7 +341,7 @@ fn runtime_requirements_are_deferred_until_selected_after_checks() {
     let gated = execute(root.path());
     assert_eq!(gated.overall, Status::Fail);
     assert!(!format!("{:?}", gated.results).contains("required environment variable"));
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
     let result = execute(root.path());
     assert_eq!(result.overall, Status::Error);
     assert!(format!("{:?}", result.results).contains("required environment variable"));
@@ -362,7 +362,7 @@ fn adapter_profileuration_is_strict_and_defaults_are_explicit() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
     review(root.path(), "a", "first", "check");
-    let path = root.path().join(".please/adapters/first.toml");
+    let path = root.path().join(".please/adapters/first/adapter.toml");
     let valid = fs::read_to_string(&path).unwrap();
     for invalid in [
         valid.replace("command = './tool'", "command = ''"),
@@ -389,18 +389,17 @@ fn adapter_profileuration_is_strict_and_defaults_are_explicit() {
     );
     fs::write(path, valid).unwrap();
     let project = config::load(root.path()).unwrap();
-    assert!(project.adapter.is_none());
+    assert!(project.config.default_adapter.is_none());
     assert_eq!(
         project.review_adapter(&project.reviews[0]).unwrap().command,
         "./tool"
     );
-    fs::write(
-        root.path().join(".please/adapter.toml"),
+    support::write_default_adapter(
+        root.path(),
         "command = 'missing-but-valid'\ntimeout_seconds = 5\n",
-    )
-    .unwrap();
+    );
     assert_eq!(
-        config::load(root.path()).unwrap().adapter.unwrap().command,
+        config::load(root.path()).unwrap().adapters["default"].command,
         "missing-but-valid"
     );
 }
@@ -410,8 +409,8 @@ fn authentication_model_and_tool_settings_exist_only_as_opaque_parameters() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
     review(root.path(), "a", "first", "check");
-    let adapter_path = root.path().join(".please/adapters/first.toml");
-    let review_path = root.path().join(".please/reviews/a/rule.toml");
+    let adapter_path = root.path().join(".please/adapters/first/adapter.toml");
+    let review_path = root.path().join(".please/rules/reviews/a/rule.toml");
     let adapter_valid = fs::read_to_string(&adapter_path).unwrap();
     let review_valid = fs::read_to_string(&review_path).unwrap();
     let settings = [
@@ -468,8 +467,8 @@ fn reviews_have_no_cost_estimate_or_token_budget() {
     let root = fixture();
     adapter(root.path(), "first", "ok", "");
     review(root.path(), "a", "first", "check");
-    let adapter_path = root.path().join(".please/adapters/first.toml");
-    let review_path = root.path().join(".please/reviews/a/rule.toml");
+    let adapter_path = root.path().join(".please/adapters/first/adapter.toml");
+    let review_path = root.path().join(".please/rules/reviews/a/rule.toml");
     let adapter_valid = fs::read_to_string(&adapter_path).unwrap();
     let review_valid = fs::read_to_string(&review_path).unwrap();
     for setting in [
@@ -502,7 +501,7 @@ print(json.dumps({'protocol_version':request['protocol_version'],'reason':'Evide
     fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
     write(
         root.path(),
-        ".please/adapters/first.toml",
+        ".please/adapters/first/adapter.toml",
         "command = './tool'\ntimeout_seconds = 5\n",
     );
     let result = execute(root.path());
@@ -524,7 +523,7 @@ fn completed_fail_and_error_respect_review_blocking() {
     tool(root.path());
     adapter(root.path(), "first", "fail", "");
     review(root.path(), "a", "first", "check");
-    let path = root.path().join(".please/reviews/a/rule.toml");
+    let path = root.path().join(".please/rules/reviews/a/rule.toml");
     fs::write(
         &path,
         fs::read_to_string(&path)
@@ -627,7 +626,7 @@ else: print(json.dumps(response))
         fs::set_permissions(root.path().join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
         write(
             root.path(),
-            ".please/adapters/first.toml",
+            ".please/adapters/first/adapter.toml",
             &format!("command = './tool'\nargs = [{mode:?}]\ntimeout_seconds = 5\n"),
         );
         review(root.path(), "a", "first", "check");
@@ -676,15 +675,14 @@ else: print(json.dumps(response))
 // @verifies REQ-0226: review keys replace adapter keys and nested tables without changing unrelated keys.
 fn structured_parameters_merge_per_review_without_changing_adapter_definition() {
     let root = fixture();
-    write(
+    support::write_default_adapter(
         root.path(),
-        ".please/adapter.toml",
         "command = 'python3'\nargs = ['tool.py']\ntimeout_seconds = 5\n[parameters]\nvariant = 'quick'\nretained = [1, true, 'text']\n[parameters.tools]\nread = true\nsearch = true\n",
     );
     for id in ["a", "b"] {
         write(
             root.path(),
-            &format!(".please/reviews/{id}/rule.toml"),
+            &format!(".please/rules/reviews/{id}/rule.toml"),
             &format!(
                 "id = {id:?}\ndescription = 'Inspect evidence'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n{}",
                 if id == "a" {
@@ -696,7 +694,7 @@ fn structured_parameters_merge_per_review_without_changing_adapter_definition() 
         );
         write(
             root.path(),
-            &format!(".please/reviews/{id}/prompt.md"),
+            &format!(".please/rules/reviews/{id}/prompt.md"),
             "Inspect evidence\n",
         );
     }
@@ -727,17 +725,13 @@ print(json.dumps({'protocol_version':1, 'reason':'Parameters delivered', 'findin
     );
     assert_eq!(execute(root.path()).overall, Status::Pass);
     assert_eq!(
-        config::load(root.path())
-            .unwrap()
-            .adapter
-            .unwrap()
-            .parameters["tools"]["search"],
+        config::load(root.path()).unwrap().adapters["default"].parameters["tools"]["search"],
         true
     );
     for value in ["nan", "inf", "2026-01-01"] {
         write(
             root.path(),
-            ".please/adapter.toml",
+            ".please/adapters/default/adapter.toml",
             &format!(
                 "command = 'fake-adapter'\ntimeout_seconds = 1\n[parameters]\ninvalid = {value}\n"
             ),
@@ -752,17 +746,22 @@ fn init_has_no_adapter_and_selected_reviews_require_explicit_configuration() {
     // @verifies REQ-0215: a selected review without an adapter blocks execution; disabled and unselected reviews need none.
     // @verifies REQ-0124: initialization supplies no adapter and selected reviews need an explicit adapter.
     let root = fixture();
-    assert!(!root.path().join(".please/adapter.toml").exists());
-    assert!(config::load(root.path()).unwrap().adapter.is_none());
+    assert!(
+        !root
+            .path()
+            .join(".please/adapters/default/adapter.toml")
+            .exists()
+    );
+    assert!(config::load(root.path()).unwrap().adapters.is_empty());
     support::check(root.path(), "must-not-start", &["check"], "touch executed");
     write(
         root.path(),
-        ".please/reviews/a/rule.toml",
+        ".please/rules/reviews/a/rule.toml",
         "id = 'a'\ndescription = 'Inspect evidence'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n",
     );
     write(
         root.path(),
-        ".please/reviews/a/prompt.md",
+        ".please/rules/reviews/a/prompt.md",
         "Inspect evidence\n",
     );
     let project = config::load(root.path()).unwrap();
@@ -783,7 +782,7 @@ fn init_has_no_adapter_and_selected_reviews_require_explicit_configuration() {
     );
     write(
         root.path(),
-        ".please/reviews/a/rule.toml",
+        ".please/rules/reviews/a/rule.toml",
         "id = 'a'\ndescription = 'Inspect evidence'\nenabled = false\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n",
     );
     assert!(
@@ -799,19 +798,19 @@ fn fixture_adapter_runs_from_supporting_adapter_directory() {
     let root = fixture();
     write(
         root.path(),
-        ".please/adapters/adapters/dummy.py",
+        ".please/adapters/dummy/dummy.py",
         include_str!("fixtures/dummy_adapter.py"),
     );
     // This supporting file must never be recursively interpreted as an adapter.
     write(
         root.path(),
-        ".please/adapters/adapters/data.toml",
+        ".please/adapters/dummy/data.toml",
         "not an adapter definition",
     );
     write(
         root.path(),
-        ".please/adapters/dummy.toml",
-        "command = 'python3'\nargs = ['.please/adapters/adapters/dummy.py']\ntimeout_seconds = 5\n",
+        ".please/adapters/dummy/adapter.toml",
+        "command = 'python3'\nargs = ['.please/adapters/dummy/dummy.py']\ntimeout_seconds = 5\n",
     );
     review(root.path(), "a", "dummy", "check");
     let result = execute(root.path());
@@ -831,7 +830,7 @@ fn fixture_adapter_runs_from_supporting_adapter_directory() {
 fn unknown_named_references_are_rejected_even_for_disabled_reviews() {
     let root = fixture();
     review(root.path(), "a", "missing", "check");
-    let path = root.path().join(".please/reviews/a/rule.toml");
+    let path = root.path().join(".please/rules/reviews/a/rule.toml");
     for disabled in [false, true] {
         if disabled {
             let text = fs::read_to_string(&path).unwrap();
@@ -854,7 +853,7 @@ fn unknown_named_references_are_rejected_even_for_disabled_reviews() {
 fn adapter_command_and_timeout_are_required_and_bounded() {
     let root = fixture();
     review(root.path(), "a", "first", "check");
-    let path = root.path().join(".please/adapters/first.toml");
+    let path = root.path().join(".please/adapters/first/adapter.toml");
     for invalid in [
         "timeout_seconds = 1\n",
         "command = ''\ntimeout_seconds = 1\n",
@@ -863,11 +862,11 @@ fn adapter_command_and_timeout_are_required_and_bounded() {
         "command = 'fake-adapter'\ntimeout_seconds = 3601\n",
         "command = 'fake-adapter'\ntimeout_seconds = '1'\n",
     ] {
-        write(root.path(), ".please/adapters/first.toml", invalid);
+        write(root.path(), ".please/adapters/first/adapter.toml", invalid);
         assert!(config::load(root.path()).is_err(), "accepted {invalid}");
     }
     for timeout in [0, 1, 3600] {
-        fs::write(
+        support::write_fixture(
             &path,
             format!("command = 'fake-adapter'\ntimeout_seconds = {timeout}\n"),
         )

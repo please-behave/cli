@@ -17,12 +17,12 @@ fn validated_execution_point_overrides_inherited_context_for_checks_and_adapter_
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
     write(
         root.path(),
         ".please/config.toml",
-        "project = 'My_App'\n[execution_points]\ncustom = ['custom-point']\n",
+        "project = 'My_App'\ndefault_adapter = 'default'\n[execution_points]\ncustom = ['custom-point']\n",
     );
     let points = [
         "pre-commit",
@@ -49,7 +49,7 @@ test "$(cat "$3")" = bundled
 printf '%s' "$point"
 "#,
     );
-    let rule = root.path().join(".please/checks/context/rule.toml");
+    let rule = root.path().join(".please/rules/checks/context/rule.toml");
     fs::write(
         &rule,
         format!(
@@ -58,11 +58,15 @@ printf '%s' "$point"
         ),
     )
     .unwrap();
-    write(root.path(), ".please/checks/context/resource", "bundled\n");
+    write(
+        root.path(),
+        ".please/rules/checks/context/resource",
+        "bundled\n",
+    );
     write(root.path(), "evidence", "Evidence\n");
     write(
         root.path(),
-        ".please/reviews/context/rule.toml",
+        ".please/rules/reviews/context/rule.toml",
         // A review at commit-msg needs the hook's message file, so it is not selected there.
         &format!(
             "id = 'context-review'\ndescription = 'Context review'\nrun_at = {:?}\n[review]\nprompt = 'prompt.md'\n",
@@ -74,7 +78,7 @@ printf '%s' "$point"
     );
     write(
         root.path(),
-        ".please/reviews/context/prompt.md",
+        ".please/rules/reviews/context/prompt.md",
         "Inspect evidence.",
     );
     let fake = tempfile::tempdir().unwrap();

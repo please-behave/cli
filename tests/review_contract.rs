@@ -89,7 +89,7 @@ fn review_contract_enforces_boundaries_and_cited_evidence_locally() {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
     let project = config::load(root.path()).unwrap();
     let snapshot = git_snapshot::capture(root.path()).unwrap();

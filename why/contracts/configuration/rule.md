@@ -7,9 +7,8 @@ of the check and review implementation tables. It references the
 the Governance Configuration API version in [api.yaml](api.yaml).
 [Discovery](discovery.md) defines locations and safe resources.
 
-Local format 2 rules declare `kind = "please-behave/rule"` and `format = 2`.
-The [discovery contract](discovery.md#document-headers) covers legacy projects
-and imports. The header is excluded from the canonical digest definition.
+Local and imported Rules declare `kind = "please-behave/rule"` and
+`format = 2` under the [discovery contract](discovery.md#document-headers). The header is excluded from the canonical digest definition.
 
 ## One definition, one implementation
 

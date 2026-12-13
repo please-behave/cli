@@ -73,24 +73,23 @@ impl Fixture {
         let root = temporary.path().canonicalize().unwrap().join("project");
         fs::create_dir(&root).unwrap();
         ok(git(&root, &["init", "--quiet", "--initial-branch=main"]));
-        support::init_legacy_fixture(&root);
-        fs::remove_dir_all(root.join(".please/checks")).unwrap();
-        fs::remove_dir_all(root.join(".please/reviews")).unwrap();
+        support::init_fixture(&root);
+        fs::remove_dir_all(root.join(".please/rules/checks")).unwrap();
+        fs::remove_dir_all(root.join(".please/rules/reviews")).unwrap();
         support::write(&root, ".gitignore", ".please/reports/\n");
         support::write(&root, "private-source", "source text\n");
         support::write(
             &root,
-            ".please/reviews/message/rule.toml",
+            ".please/rules/reviews/message/rule.toml",
             "id = 'message'\ndescription = 'Review message wording'\nrun_at = ['commit-msg']\n[review]\nprompt = 'prompt.md'\n",
         );
         support::write(
             &root,
-            ".please/reviews/message/prompt.md",
+            ".please/rules/reviews/message/prompt.md",
             "Reject vague wording; require imperative English.\n",
         );
-        support::write(
+        support::write_default_adapter(
             &root,
-            ".please/adapter.toml",
             "command = 'python3'\nargs = ['.git/adapter.py']\ntimeout_seconds = 5\n",
         );
         support::check_args(
@@ -301,7 +300,7 @@ fn empty_messages_run_and_the_whole_message_is_bounded_and_part_of_identity() {
             .executable()
     );
     // Reviews at commit-msg may select files, context and triggers like any other review.
-    let rule = f.root.join(".please/reviews/message/rule.toml");
+    let rule = f.root.join(".please/rules/reviews/message/rule.toml");
     let original = fs::read_to_string(&rule).unwrap();
     for extra in [
         "include_content = false",
@@ -317,7 +316,7 @@ fn empty_messages_run_and_the_whole_message_is_bounded_and_part_of_identity() {
 #[test]
 fn advisory_verdicts_preserve_enforcement_but_message_changes_are_fatal() {
     let f = Fixture::new();
-    let rule = f.root.join(".please/reviews/message/rule.toml");
+    let rule = f.root.join(".please/rules/reviews/message/rule.toml");
     let original = fs::read_to_string(&rule).unwrap();
     fs::write(
         &rule,
@@ -376,13 +375,13 @@ fn imported_message_reviews_use_the_same_hook_contract() {
         ],
     ));
     let revision = String::from_utf8(ok(git(&source, &["rev-parse", "HEAD"])).stdout).unwrap();
-    fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
+    fs::remove_dir_all(f.root.join(".please/rules/reviews")).unwrap();
     support::trust(&config_home(&f.root), &source);
     support::write(
         &f.root,
         ".please/config.toml",
         &format!(
-            "project = 'Import fixture'\n[[imports]]\ngit = {:?}\npath = 'commit-msg/quality'\nref = {:?}\n",
+            "project = 'Import fixture'\ndefault_adapter = 'default'\n[[imports]]\ngit = {:?}\npath = 'commit-msg/quality'\nref = {:?}\n",
             source.to_str().unwrap(),
             revision.trim()
         ),

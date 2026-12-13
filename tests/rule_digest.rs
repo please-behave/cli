@@ -12,7 +12,7 @@ use support::{command, write};
 
 const REMOTE: &str = "ssh://git@GitHub.COM:443/example/catalog.git";
 const SOURCE: &str = "github.com/example/catalog";
-const CHECK: &str = ".please/checks/format";
+const CHECK: &str = ".please/rules/checks/format";
 const DEFINITION: &str = "id = 'format'\nversion = '1.0'\ndescription = 'Check formatting'\n\n[check]\ncommand = '@rule/check.sh'\ntimeout_seconds = 30\n";
 const KNOWLEDGE: &str = "purpose: Keep formatting consistent.\n";
 const SCRIPT: &str = "#!/bin/sh\ncargo fmt --check\n";
@@ -127,7 +127,7 @@ fn local_rules_use_tracked_files_with_working_tree_content() {
                 git: "https://github.com/example/catalog/"
             },
             root.path(),
-            Path::new(".please//checks/./format"),
+            Path::new(".please//rules/checks/./format"),
         )
         .unwrap(),
         expected
@@ -266,7 +266,7 @@ fn symbolic_links_and_floats_make_the_rule_ineligible() {
         assert!(format!("{error:#}").contains("symbolic link"), "{error:#}");
     }
 
-    let review = ".please/reviews/summary";
+    let review = ".please/rules/reviews/summary";
     write(
         root.path(),
         &format!("{review}/rule.toml"),
@@ -417,7 +417,7 @@ fn imported_rules_resolve_declared_paths_in_their_snapshot() {
 fn a_change_in_a_declared_path_changes_the_digest_of_every_rule_declaring_it() {
     let root = tempfile::tempdir().unwrap();
     write_shared(root.path());
-    let second = ".please/checks/second";
+    let second = ".please/rules/checks/second";
     write(
         root.path(),
         &format!("{second}/rule.toml"),
@@ -485,7 +485,7 @@ fn an_undeclared_source_reference_leaves_the_rule_without_a_digest() {
     shared_with(
         root.path(),
         "[]",
-        "@source/.please/checks/format/check.sh @repo/lib/util.sh",
+        "@source/.please/rules/checks/format/check.sh @repo/lib/util.sh",
     )
     .unwrap();
 }
@@ -502,7 +502,10 @@ fn invalid_declarations_leave_the_rule_without_a_digest() {
             .join(", ")
     );
     for (shared, reason) in [
-        ("['.please/checks/format']", "must not lie inside .please"),
+        (
+            "['.please/rules/checks/format']",
+            "must not lie inside .please",
+        ),
         ("['.please']", "must not lie inside .please"),
         ("['lib/../tools']", "without ., .., backslashes"),
         ("['..']", "without ., .., backslashes"),
@@ -579,13 +582,11 @@ fn configuration_header_leaves_the_rule_digest_unchanged() {
     write_check(root.path());
     git(root.path(), &["add", "."]);
     let expected = Some(expected_check());
-    for format in [1, 2] {
-        write(
-            root.path(),
-            &format!("{CHECK}/rule.toml"),
-            &format!("kind = 'please-behave/rule'\nformat = {format}\n{DEFINITION}"),
-        );
-        assert_eq!(local(root.path()), expected);
-        assert_eq!(imported(root.path(), CHECK).unwrap(), expected);
-    }
+    write(
+        root.path(),
+        &format!("{CHECK}/rule.toml"),
+        &format!("format = 2\nkind = \"please-behave/rule\"\n{DEFINITION}"),
+    );
+    assert_eq!(local(root.path()), expected);
+    assert_eq!(imported(root.path(), CHECK).unwrap(), expected);
 }

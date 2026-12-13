@@ -14,8 +14,7 @@ including project settings, Rules, Rule Sets, adapter profile declarations and i
 Separate TOML documents do not have separate API versions. Compatibility follows
 [DEC-0026](../../decisions/DEC-0026.yaml), independently of CLI releases.
 The project document declares `kind = "please-behave/project"` and
-`format = 2` for the [format 2 layout](discovery.md#local-discovery). Omitting
-`format` or declaring `format = 1` selects the legacy layout. The project
+`format = 2` under the [discovery contract](discovery.md). The project
 document rejects `version` and `schema_version` as unknown fields.
 
 The schema describes TOML's strings, booleans, integers, arrays and tables using
@@ -69,11 +68,10 @@ locking other Please invocations. Rule-level declarations follow the
 
 ## Default adapter profile
 
-In format 2, the optional top-level `default_adapter` names a configured
+The optional top-level `default_adapter` names a configured
 adapter profile. Its ID must resolve to a local or imported named profile.
 A review with an explicit adapter ID uses that profile. Other reviews select
-the configured default, if present. Format 1 declares its optional unnamed
-default in `.please/adapter.toml`.
+the configured default, if present.
 
 ## Run context settings
 

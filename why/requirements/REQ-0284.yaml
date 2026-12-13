@@ -5,8 +5,10 @@ description: >-
   When the configuration is loaded, unknown fields, duplicate keys, invalid
   references and unsafe rule resources must be rejected, also in disabled
   rules.
-  A mixed local layout, a wrong kind, an unsupported format and missing
-  format 2 local headers must be rejected with the relevant path.
+  An obsolete layout, a wrong kind, an unsupported format and a missing
+  header field in any local or imported configuration document must be rejected
+  with the relevant path. An obsolete layout or format and a missing header
+  field must point to the migration guide.
 rationale: >-
   A mistake in a rule that is switched off today must not surface on the day
   somebody enables it, and a mistyped setting must never be ignored silently.

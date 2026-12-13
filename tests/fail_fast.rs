@@ -21,7 +21,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::commit_all(root.path());
     support::configure_adapter(root.path());
     support::write(root.path(), "evidence", "Test evidence\n");
@@ -30,10 +30,10 @@ fn project() -> TempDir {
 
 fn review(root: &Path, id: &str, adapter: &str, blocking: bool) {
     let rule = support::review_path(root, id);
-    fs::write(rule, format!("id = {id:?}\ndescription = 'Test review'\nblocking = {blocking}\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\nadapter = {adapter:?}\n")).unwrap();
+    support::write_fixture(rule, format!("id = {id:?}\ndescription = 'Test review'\nblocking = {blocking}\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\nadapter = {adapter:?}\n")).unwrap();
     support::write(
         root,
-        &format!(".please/adapters/{adapter}.toml"),
+        &format!(".please/adapters/{adapter}/adapter.toml"),
         "command = 'dummy-adapter'\ntimeout_seconds = 10\n",
     );
 }
@@ -171,7 +171,7 @@ fn check_failures_and_errors_stop_scheduling() {
     let root = project();
     support::check(root.path(), "a", &["check"], "exit 0");
     support::check(root.path(), "b", &["check"], "exit 0");
-    let path = root.path().join(".please/checks/a/rule.toml");
+    let path = root.path().join(".please/rules/checks/a/rule.toml");
     fs::write(
         &path,
         fs::read_to_string(&path)
@@ -246,9 +246,9 @@ fn review_configuration_errors_stop_calls_even_for_advisory_rules() {
         review(root.path(), "a", "first", false);
         review(root.path(), "b", "second", false);
         if missing_prompt {
-            fs::remove_file(root.path().join(".please/reviews/a/prompt.md")).unwrap();
+            fs::remove_file(root.path().join(".please/rules/reviews/a/prompt.md")).unwrap();
         } else {
-            let path = root.path().join(".please/reviews/a/rule.toml");
+            let path = root.path().join(".please/rules/reviews/a/rule.toml");
             let text = fs::read_to_string(&path).unwrap();
             fs::write(
                 path,
@@ -389,11 +389,11 @@ fn termination_fixture(
         root.path(),
         "b",
         &["check"],
-        "exec python3 .please/checks/b/process.py",
+        "exec python3 .please/rules/checks/b/process.py",
     );
     support::write(
         root.path(),
-        ".please/checks/b/process.py",
+        ".please/rules/checks/b/process.py",
         &format!(
             r"
 import os, signal, sys
@@ -432,7 +432,9 @@ while True:
     );
     support::check(root.path(), "c", &["check"], "printf should-not-start");
     for id in ["b", "c"] {
-        let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+        let path = root
+            .path()
+            .join(format!(".please/rules/checks/{id}/rule.toml"));
         let text = fs::read_to_string(&path)
             .unwrap()
             .replace("[check]", "[check]\nresource = 'shared'");
@@ -663,7 +665,7 @@ fn interrupted_check_changes_are_left_in_place() {
     // @verifies REQ-0083: cancellation leaves an interrupted check's partially written file untouched.
     let root = project();
     termination_fixture(&root, false, false, 1);
-    let script = root.path().join(".please/checks/b/process.py");
+    let script = root.path().join(".please/rules/checks/b/process.py");
     let text = fs::read_to_string(&script).unwrap().replace(
         "Path('.git/parent-ready').touch()",
         "Path('interrupted-output.txt').write_text('partial output before cancellation')\nPath('.git/parent-ready').touch()",

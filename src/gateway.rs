@@ -36,13 +36,13 @@ pub(crate) fn endpoint(gateway_url: &str, path: &str) -> Result<Uri> {
 }
 
 pub(crate) fn settings(root: &Path) -> Result<PublishSettings> {
-    let (config, _) = project_config(root)?;
+    let config = project_config(root)?;
     settings_from(&config)
 }
 
-pub(crate) fn project_config(root: &Path) -> Result<(Config, discovery::Layout)> {
+pub(crate) fn project_config(root: &Path) -> Result<Config> {
     discovery::project_document(root).map_err(|error| {
-        if error.is::<RemovedPublishField>() {
+        if error.is::<RemovedPublishField>() || error.is::<discovery::MigrationRequired>() {
             error
         } else {
             anyhow::anyhow!("cannot read .please/config.toml; check the project configuration")

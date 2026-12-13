@@ -82,9 +82,9 @@ longer `explanation` and structured findings for review verdicts. `exit_code` is
 present when available and absent or null otherwise, including signal termination.
 A review result whose adapter call was made carries `adapter`, the ID of the
 named adapter profile that produced it, matching the adapter profile of that review in
-the saved plan. Results of reviews that use the unnamed format 1
-default profile omit `adapter`, as do reviews that made no adapter call (NOT_RUN,
-configuration errors, input changed before the call) and all non-review results.
+the saved plan. Reviews that made no adapter call (NOT_RUN, configuration errors,
+input changed before the call) and non-review results omit `adapter`. Previously
+saved results also omit it for calls that used an unnamed default profile.
 A source finding identifies a repository-relative path and optional source line.
 At `commit-msg`, a line without a path cites the saved commit message; a report
 with such evidence must contain that message in its plan. Review evidence and

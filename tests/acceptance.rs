@@ -34,7 +34,7 @@ fn git(root: &Path, args: &[&str]) {
 fn project() -> TempDir {
     let dir = tempdir().unwrap();
     git(dir.path(), &["init", "--quiet"]);
-    support::init_legacy_fixture(dir.path());
+    support::init_fixture(dir.path());
     support::configure_adapter(dir.path());
     support::commit_all(dir.path());
     dir
@@ -54,7 +54,7 @@ fn replace(root: &Path, file: &str, from: &str, to: &str) {
 fn enable(root: &Path) {
     replace(
         root,
-        "reviews/product-consistency/rule.toml",
+        "rules/reviews/product-consistency/rule.toml",
         "enabled = false",
         "enabled = true",
     );
@@ -110,7 +110,7 @@ fn execution_points_select_only_their_rules_and_empty_points_establish_no_pass()
     let d = project();
     support::check(d.path(), "push-only", &["pre-push"], "exit 0");
     support::check(d.path(), "check-only", &["check"], "exit 0");
-    fs::remove_dir_all(path(d.path(), "checks/always-ok")).unwrap();
+    fs::remove_dir_all(path(d.path(), "rules/checks/always-ok")).unwrap();
     for (point, expected) in [
         (None, vec!["push-only"]),
         (Some("check"), vec!["check-only"]),
@@ -274,12 +274,12 @@ fn plan_contract_covers_review_context_and_rejects_malformed_documents() {
     support::check(d.path(), "prerequisite", &["check"], "exit 0");
     support::write(
         d.path(),
-        ".please/adapters/quality.toml",
+        ".please/adapters/quality/adapter.toml",
         "command = 'unavailable-adapter'\ntimeout_seconds = 30\n[parameters]\nmodel = 'synthetic'\n",
     );
     support::write(
         d.path(),
-        ".please/reviews/quality/rule.toml",
+        ".please/rules/reviews/quality/rule.toml",
         r#"
 id = "quality"
 description = "Inspect changed evidence"
@@ -294,7 +294,7 @@ context = [{path = "evidence.md"}]
     );
     support::write(
         d.path(),
-        ".please/reviews/quality/prompt.md",
+        ".please/rules/reviews/quality/prompt.md",
         "Inspect the evidence.",
     );
     support::write(d.path(), "evidence.md", "# Evidence\nChanged text.\n");
@@ -665,7 +665,7 @@ fn validation_does_not_execute_checks_or_adapter() {
     enable(d.path());
     replace(
         d.path(),
-        "checks/always-ok/rule.toml",
+        "rules/checks/always-ok/rule.toml",
         if cfg!(windows) {
             r#"command = "cmd /C @rule/index.cmd""#
         } else {
@@ -711,14 +711,14 @@ fn omitted_review_reports_roundtrip_for_staged_and_explicit_base_points() {
             let d = project();
             support::write(
                 d.path(),
-                ".please/reviews/unchanged/rule.toml",
+                ".please/rules/reviews/unchanged/rule.toml",
                 &format!(
                     "id = 'unchanged'\ndescription = 'Review unchanged input'\nrun_at = ['{point}']\n[review]\nprompt = 'prompt.md'\n{trigger}"
                 ),
             );
             support::write(
                 d.path(),
-                ".please/reviews/unchanged/prompt.md",
+                ".please/rules/reviews/unchanged/prompt.md",
                 "Inspect the input.",
             );
             support::commit_all(d.path());
@@ -819,13 +819,13 @@ fn failing_check_runs_remaining_and_blocks_adapter() {
     enable(d.path());
     replace(
         d.path(),
-        "checks/deliberately-failing/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
         "enabled = false",
         "enabled = true",
     );
     replace(
         d.path(),
-        "checks/deliberately-failing/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
         "deliberately-failing",
         "aaa-failure",
     );
@@ -845,7 +845,7 @@ fn spawn_error_writes_blocking_error_report() {
     let d = project();
     replace(
         d.path(),
-        "checks/always-ok/rule.toml",
+        "rules/checks/always-ok/rule.toml",
         if cfg!(windows) {
             r#"command = "cmd /C @rule/index.cmd""#
         } else {
@@ -878,8 +878,11 @@ fn every_review_gets_its_own_call_with_exact_coverage_pass_fail() {
     for status in ["PASS", "FAIL"] {
         let d = project();
         enable(d.path());
-        let original =
-            fs::read_to_string(path(d.path(), "reviews/product-consistency/rule.toml")).unwrap();
+        let original = fs::read_to_string(path(
+            d.path(),
+            "rules/reviews/product-consistency/rule.toml",
+        ))
+        .unwrap();
         fs::write(
             support::review_path(d.path(), "second"),
             original.replace("id = \"product-consistency\"", "id = \"second\""),
@@ -1042,24 +1045,24 @@ fn ignored_governance_inputs_remain_fingerprinted() {
     support::write(root, ".please/bin/adapter.py", "# adapter\n");
     support::write(
         root,
-        ".please/adapter.toml",
+        ".please/adapters/default/adapter.toml",
         "command = 'python3'\nargs = ['.please/bin/adapter.py']\ntimeout_seconds = 30\n",
     );
     support::write(
         root,
-        ".please/adapters/named.toml",
+        ".please/adapters/named/adapter.toml",
         "command = '.please/bin/named'\ntimeout_seconds = 30\n",
     );
     support::write(root, ".please/bin/named", "# adapter\n");
     support::write(
         root,
-        ".please/rule-sets/quality.toml",
-        "id = 'quality'\ndescription = 'Quality'\nrules = ['referenced']\nrun_at = ['check']\n",
+        ".please/rulesets/quality/ruleset.toml",
+        "id = 'quality'\ndescription = 'Quality'\nrules = ['.please/rules/checks/referenced']\nrun_at = ['check']\n",
     );
     support::write(root, "private/parameter.txt", "parameter\n");
     support::write(root, "private/repo.txt", "repository reference\n");
     support::write(root, "private/source.txt", "source reference\n");
-    let rule = path(root, "checks/referenced/rule.toml");
+    let rule = path(root, "rules/checks/referenced/rule.toml");
     let text = fs::read_to_string(&rule).unwrap();
     let text = text.replace(
         "sh @rule/entrypoint",
@@ -1071,7 +1074,7 @@ fn ignored_governance_inputs_remain_fingerprinted() {
     )
     .unwrap();
     support::write(root, "private/evidence.md", "# Evidence\n");
-    let rule = path(root, "reviews/product-consistency/rule.toml");
+    let rule = path(root, "rules/reviews/product-consistency/rule.toml");
     let text = fs::read_to_string(&rule).unwrap();
     fs::write(
         &rule,
@@ -1083,13 +1086,13 @@ fn ignored_governance_inputs_remain_fingerprinted() {
     assert!(before.complete, "{:?}", before.limitations);
     for input in [
         ".please/config.toml",
-        ".please/checks/always-ok/index.sh",
-        ".please/checks/referenced/rule.toml",
-        ".please/checks/referenced/entrypoint",
-        ".please/reviews/product-consistency/prompt.md",
-        ".please/rule-sets/quality.toml",
-        ".please/adapter.toml",
-        ".please/adapters/named.toml",
+        ".please/rules/checks/always-ok/index.sh",
+        ".please/rules/checks/referenced/rule.toml",
+        ".please/rules/checks/referenced/entrypoint",
+        ".please/rules/reviews/product-consistency/prompt.md",
+        ".please/rulesets/quality/ruleset.toml",
+        ".please/adapters/default/adapter.toml",
+        ".please/adapters/named/adapter.toml",
         ".please/bin/adapter.py",
         ".please/bin/named",
         "private/parameter.txt",
@@ -1254,13 +1257,13 @@ fn timeout_output_capture_and_shell_are_explicit() {
     assert!(output.stderr.truncated);
     let d = project();
     fs::write(
-        path(d.path(), "checks/always-ok/index.sh"),
+        path(d.path(), "rules/checks/always-ok/index.sh"),
         "#!/bin/sh\nwhile :; do :; done\n",
     )
     .unwrap();
     replace(
         d.path(),
-        "checks/always-ok/rule.toml",
+        "rules/checks/always-ok/rule.toml",
         "timeout_seconds = 30",
         "timeout_seconds = 1",
     );
@@ -1278,7 +1281,7 @@ fn changing_files_during_checks_blocks_pass() {
     let d = project();
     enable(d.path());
     fs::write(
-        path(d.path(), "checks/always-ok/index.sh"),
+        path(d.path(), "rules/checks/always-ok/index.sh"),
         "#!/bin/sh\nprintf changed > created.txt\n",
     )
     .unwrap();
@@ -1411,12 +1414,12 @@ fn no_rules_message_requires_both_checks_and_reviews_to_be_undefined() {
     let message = "No rules defined yet.";
     for (keep_check, keep_review) in [(false, false), (true, false), (false, true)] {
         let d = project();
-        fs::remove_dir_all(path(d.path(), "checks/always-ok")).unwrap();
+        fs::remove_dir_all(path(d.path(), "rules/checks/always-ok")).unwrap();
         if !keep_check {
-            fs::remove_dir_all(path(d.path(), "checks/deliberately-failing")).unwrap();
+            fs::remove_dir_all(path(d.path(), "rules/checks/deliberately-failing")).unwrap();
         }
         if !keep_review {
-            fs::remove_dir_all(path(d.path(), "reviews/product-consistency")).unwrap();
+            fs::remove_dir_all(path(d.path(), "rules/reviews/product-consistency")).unwrap();
         }
         let output = cli(d.path(), &["run"]);
         assert!(
@@ -1732,12 +1735,15 @@ fn progress_numbers_only_enabled_rules_and_runs_one_review_per_call() {
     support::check(d.path(), "second-check", &["pre-push"], "git --version");
     replace(
         d.path(),
-        "checks/second-check/rule.toml",
+        "rules/checks/second-check/rule.toml",
         "Test check",
         "Second deterministic check",
     );
-    let original =
-        fs::read_to_string(path(d.path(), "reviews/product-consistency/rule.toml")).unwrap();
+    let original = fs::read_to_string(path(
+        d.path(),
+        "rules/reviews/product-consistency/rule.toml",
+    ))
+    .unwrap();
     fs::write(
         support::review_path(d.path(), "second"),
         original.replace("id = \"product-consistency\"", "id = \"second\""),
@@ -1777,7 +1783,7 @@ fn failed_checks_report_skipped_reviews_without_claiming_they_started() {
     enable(d.path());
     replace(
         d.path(),
-        "checks/deliberately-failing/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
         "enabled = false",
         "enabled = true",
     );
@@ -1815,7 +1821,7 @@ fn cli_flushes_rule_start_while_the_check_is_still_running_and_keeps_raw_output_
     );
     replace(
         d.path(),
-        "checks/always-ok/rule.toml",
+        "rules/checks/always-ok/rule.toml",
         "Test check",
         "Wait for the test release signal",
     );
@@ -1927,8 +1933,11 @@ fn usage_is_summed_across_review_calls() {
     }
     let d = project();
     enable(d.path());
-    let metadata =
-        fs::read_to_string(path(d.path(), "reviews/product-consistency/rule.toml")).unwrap();
+    let metadata = fs::read_to_string(path(
+        d.path(),
+        "rules/reviews/product-consistency/rule.toml",
+    ))
+    .unwrap();
     fs::write(
         support::review_path(d.path(), "second"),
         metadata.replace("id = \"product-consistency\"", "id = \"second\""),
@@ -1993,14 +2002,14 @@ fn checks_only_never_calls_adapter_and_counts_only_checks_even_on_failure() {
         if case == "fail" {
             replace(
                 d.path(),
-                "checks/deliberately-failing/rule.toml",
+                "rules/checks/deliberately-failing/rule.toml",
                 "enabled = false",
                 "enabled = true",
             );
         } else if case == "error" {
             replace(
                 d.path(),
-                "checks/always-ok/rule.toml",
+                "rules/checks/always-ok/rule.toml",
                 if cfg!(windows) {
                     r#"command = "cmd /C @rule/index.cmd""#
                 } else {
@@ -2011,7 +2020,7 @@ fn checks_only_never_calls_adapter_and_counts_only_checks_even_on_failure() {
         } else if case == "no-checks" {
             replace(
                 d.path(),
-                "checks/always-ok/rule.toml",
+                "rules/checks/always-ok/rule.toml",
                 "enabled = true",
                 "enabled = false",
             );
@@ -2146,7 +2155,7 @@ fn review_context_sections_keep_source_lines_merge_overlap_and_ignore_code_headi
     let d = project();
     let document = "# Policy\nIntro\n## Scope\nRequired\n```md\n## Scope\n```\n### Detail\nMore\n## Other\nUnrelated\n";
     fs::write(d.path().join("Policy.md"), document).unwrap();
-    let metadata = path(d.path(), "reviews/product-consistency/rule.toml");
+    let metadata = path(d.path(), "rules/reviews/product-consistency/rule.toml");
     let original = fs::read_to_string(&metadata).unwrap();
     fs::write(&metadata, format!("{original}\n[[review.context]]\npath = \"./Policy.md\"\nheadings = [\"Scope\", \"Detail\"]\n")).unwrap();
     let p = config::load(d.path()).unwrap();
@@ -2187,7 +2196,7 @@ fn review_context_rejects_escaping_missing_and_excessive_sources_without_an_adap
     ] {
         let d = project();
         fs::write(d.path().join("Policy.md"), "x".repeat(65537)).unwrap();
-        let file = path(d.path(), "reviews/product-consistency/rule.toml");
+        let file = path(d.path(), "rules/reviews/product-consistency/rule.toml");
         let original = fs::read_to_string(&file).unwrap();
         fs::write(file, format!("{original}\n{extra}\n")).unwrap();
         assert!(config::load(d.path()).is_err(), "{extra}");
@@ -2216,7 +2225,7 @@ fn triggers_limit_the_scope_of_content_and_change_set() {
         "# Relevant\nRelevant requirement\n# Other\nUNRELATED_POLICY_SECRET\n",
     )
     .unwrap();
-    let metadata = path(d.path(), "reviews/product-consistency/rule.toml");
+    let metadata = path(d.path(), "rules/reviews/product-consistency/rule.toml");
     let original = fs::read_to_string(&metadata).unwrap();
     fs::write(metadata, format!("{}\n[review.trigger]\nchanged_files = [\"entry.swift\", \"new.swift\"]\n[[review.context]]\npath = \"Policy.md\"\nheadings = [\"Relevant\"]\n", original.replace("include_change_set = false", "include_change_set = true"))).unwrap();
     let p = config::load(d.path()).unwrap();
@@ -2689,7 +2698,7 @@ fn starter_is_confined_and_runs_without_an_adapter() {
         .collect();
     assert_eq!(before, after);
     let config = config::load(root.path()).unwrap();
-    assert!(config.adapter.is_none());
+    assert!(config.adapters.is_empty());
     assert_eq!(config.checks.len(), 2);
     assert!(
         config

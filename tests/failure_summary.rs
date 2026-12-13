@@ -23,7 +23,7 @@ fn base() -> report::Report {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     please::verify_project_at(
         please::config::load(root.path()).unwrap(),
         &Never,

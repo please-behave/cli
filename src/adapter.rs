@@ -36,18 +36,14 @@ impl Request<'_> {
                 .all(|review| review.adapter == first.adapter),
             "adapter request mixes configurations"
         );
-        match &first.adapter {
-            Some(id) => {
-                self.project.adapters.get(id).with_context(|| {
-                    format!("review {:?}: unknown adapter profile {id:?}", first.id)
-                })
-            }
-            None => self
-                .project
-                .adapter
-                .as_ref()
-                .context("no default adapter configured"),
-        }
+        let id = first
+            .adapter
+            .as_ref()
+            .context("no default adapter configured")?;
+        self.project
+            .adapters
+            .get(id)
+            .with_context(|| format!("review {:?}: unknown adapter profile {id:?}", first.id))
     }
 }
 

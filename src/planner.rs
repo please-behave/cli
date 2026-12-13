@@ -8,10 +8,7 @@ use crate::{
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const PLAN_SCHEMA_VERSION: u32 = 2;
 
@@ -166,14 +163,13 @@ pub struct PreparedPlan {
 
 fn metadata_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
-    match parts.as_slice() {
-        [".please", "config.toml" | "adapter.toml"]
-        | [".please", "checks" | "reviews", _, "rule.toml"] => true,
-        [".please", "rule-sets" | "adapters", filename] => {
-            Path::new(filename).extension().is_some_and(|e| e == "toml")
-        }
-        _ => false,
-    }
+    matches!(
+        parts.as_slice(),
+        [".please", "config.toml"]
+            | [".please", "rules", "checks" | "reviews", _, "rule.toml"]
+            | [".please", "rulesets", _, "ruleset.toml"]
+            | [".please", "adapters", _, "adapter.toml"]
+    )
 }
 
 pub fn build(
@@ -662,7 +658,7 @@ pub fn build_with_context(
         omitted: selection.omitted,
         disabled_rules: selection.disabled_rules,
         required_ids: selection.required_ids,
-        adapter: project.adapter.clone(),
+        adapter: None,
         adapter_availability_checked: false,
         planned_model_calls: active
             .iter()

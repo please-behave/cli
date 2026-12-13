@@ -117,8 +117,8 @@ plan do not establish that no evidence was needed.
 
 ## Adapter profiles and planned calls
 
-Top-level `adapter` carries the unnamed format 1 default adapter profile when
-configured. A review that selects a named profile, explicitly or through
+Previously saved plans may carry an unnamed adapter profile in top-level
+`adapter`. A review that selects a named profile, explicitly or through
 `default_adapter`, records its ID in `adapter` and its complete declared
 configuration in `adapter_profile`.
 These fields occur together and only on reviews. `adapter_origin`, when present,

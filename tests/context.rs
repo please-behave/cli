@@ -93,7 +93,7 @@ fn project(settings: &str) -> tempfile::TempDir {
         root.path(),
         &["init", "--quiet", "--initial-branch=main"],
     ));
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     write(
         root.path(),
         ".please/config.toml",
@@ -233,7 +233,7 @@ fn unborn_repository_has_no_head_and_a_dirty_workspace() {
         root.path(),
         &["init", "--quiet", "--initial-branch=main"],
     ));
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::check_args(
         root.path(),
         "capture",

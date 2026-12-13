@@ -26,9 +26,12 @@ fn project_schema() -> Value {
 
 fn project_contract(schema: &Value, config: &config::Config) {
     let sample = serde_json::to_value(config).unwrap();
+    let mut document = sample.clone();
+    document["kind"] = "please-behave/project".into();
+    document["format"] = 2.into();
     jsonschema::validator_for(schema)
         .unwrap()
-        .validate(&sample)
+        .validate(&document)
         .unwrap();
     let mut paths = Vec::new();
     field_paths(&sample, &[], &mut paths);
@@ -112,7 +115,7 @@ fn project_with(init: impl FnOnce(&std::path::Path)) -> TempDir {
     root
 }
 fn project() -> TempDir {
-    project_with(support::init_legacy_fixture)
+    project_with(support::init_fixture)
 }
 
 #[test]
@@ -140,9 +143,12 @@ fn initialized_configuration_matches_project_and_rule_schemas() {
         repository: None,
         run_at: vec![],
     });
+    let mut document = serde_json::to_value(&config).unwrap();
+    document["kind"] = "please-behave/project".into();
+    document["format"] = 2.into();
     jsonschema::validator_for(&schema)
         .unwrap()
-        .validate(&serde_json::to_value(&config).unwrap())
+        .validate(&document)
         .unwrap();
     for rule in [
         "rules/checks/always-ok/rule.toml",
@@ -282,6 +288,7 @@ fn project_schema_and_loader_agree_on_types_bounds_and_unknown_fields() {
             false,
         ),
     ] {
+        let text = &support::configuration_text("project", text);
         let raw: toml::Value = toml::from_str(text).unwrap();
         let json = serde_json::to_value(raw).unwrap();
         assert_eq!(validator.is_valid(&json), valid, "schema: {text}");
@@ -347,6 +354,7 @@ fn rule_schema_preserves_common_structure_and_implementation_exclusivity() {
             false,
         ),
     ] {
+        let text = &support::configuration_text("rule", text);
         let parsed: toml::Value = toml::from_str(text).unwrap();
         let value = serde_json::to_value(parsed).unwrap();
         assert_eq!(
@@ -354,14 +362,19 @@ fn rule_schema_preserves_common_structure_and_implementation_exclusivity() {
             schema_valid,
             "{text}"
         );
-        support::write(root.path(), ".please/checks/contract/rule.toml", text);
+        support::write(root.path(), ".please/rules/checks/contract/rule.toml", text);
         assert_eq!(config::load(root.path()).is_ok(), loader_valid, "{text}");
     }
-    fs::remove_dir_all(root.path().join(".please/checks/contract")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks/contract")).unwrap();
     let text = "id='contract'\ndescription='Review'\nrun_at=['check']\ndepends_on=[]\n[review]\nprompt='absent.md'";
+    let text = &support::configuration_text("rule", text);
     let value: toml::Value = toml::from_str(text).unwrap();
     assert!(!support::rule_contract_validator().is_valid(&serde_json::to_value(value).unwrap()));
-    support::write(root.path(), ".please/reviews/contract/rule.toml", text);
+    support::write(
+        root.path(),
+        ".please/rules/reviews/contract/rule.toml",
+        text,
+    );
     assert!(config::load(root.path()).is_err());
 }
 
@@ -370,7 +383,7 @@ fn rule_version_contract_matches_local_loading() {
     // @verifies REQ-0351: optional versions are retained, and invalid values identify the rule.
     let root = project();
     let validator = support::rule_contract_validator();
-    let path = ".please/checks/source-directory/rule.toml";
+    let path = ".please/rules/checks/source-directory/rule.toml";
     let max_length = format!("'{}.0.0'", "9".repeat(60));
     let too_long = format!("'{}.0.0'", "9".repeat(61));
     for (literal, valid) in [
@@ -398,7 +411,8 @@ fn rule_version_contract_matches_local_loading() {
             _ = writeln!(text, "version = {literal}");
         }
         text.push_str("[check]\ncommand = 'true'\n");
-        let parsed: toml::Value = toml::from_str(&text).unwrap();
+        let parsed: toml::Value =
+            toml::from_str(&support::configuration_text("rule", &text)).unwrap();
         let expected = parsed.get("version").and_then(toml::Value::as_str);
         assert_eq!(
             validator.is_valid(&serde_json::to_value(&parsed).unwrap()),
@@ -464,8 +478,12 @@ fn parameter_schema_keeps_declaration_loading_and_resolution_separate() {
             "id='contract'\ndescription='Parameters'\nrun_at=['check']\n[check]\ncommand='true'\n{}",
             declaration.replace('[', "[parameters.")
         );
-        support::assert_rule_contract(&rule);
-        support::write(root.path(), ".please/checks/contract/rule.toml", &rule);
+        support::assert_rule_contract(&support::configuration_text("rule", &rule));
+        support::write(
+            root.path(),
+            ".please/rules/checks/contract/rule.toml",
+            &rule,
+        );
         let project = config::load(root.path()).unwrap();
         let check = project
             .checks

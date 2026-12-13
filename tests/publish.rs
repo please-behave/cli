@@ -26,14 +26,14 @@ const KEY_NAME: &str = "PLEASE_GATEWAY_KEY";
 const TOKEN: &str = "offline.oidc.token";
 const KEY: &str = "offline-test-bearer";
 const REGISTRATION_REPOSITORY: &str = "fixture.example/owner/repository";
-const CHECK_DIRECTORY: &str = ".please/checks/check-fixture";
+const CHECK_DIRECTORY: &str = ".please/rules/checks/check-fixture";
 const REVIEW_DIRECTORY: &str = "sets/core/reviews/review-fixture";
 const CHECK_RULE: &str = "id = 'check-fixture'\nversion = '1.0'\nname = 'Fixture check'\ndescription = 'Check'\nenabled = false\n[check]\ncommand = 'unused-check-command'\ntrigger = { changed_files = ['src/**'] }\n";
 const REVIEW_RULE: &str = "id = 'review-fixture'\nversion = '2.3'\ndescription = 'Review'\n[review]\nprompt = 'prompt.md'\n";
 const KNOWLEDGE: &str = "purpose: Fixture\nproblem: Fixture problem\nvalue: Fixture value\nplacement: Fixture placement\nconditions:\n  - statement: Fixture condition\n    rationale: Fixture rationale\n";
 const SET_KNOWLEDGE: &str = "purpose: Fixture\naudience: Maintainers\ncommonality: Repository checks\nrules:\n  - rule: check-fixture\n    role: Checks inputs\nadmission: [Checks repository inputs]\nexecution_points: Check\n";
-const LOCAL_SET_PATH: &str = ".please/rule-sets/local.toml";
-const LOCAL_SET: &str = "id = 'local'\nname = 'Local checks'\ndescription = 'The local set'\nrun_at = ['check']\nrules = ['check-fixture']\n";
+const LOCAL_SET_PATH: &str = ".please/rulesets/local/ruleset.toml";
+const LOCAL_SET: &str = "id = 'local'\nname = 'Local checks'\ndescription = 'The local set'\nrun_at = ['check']\nrules = ['.please/rules/checks/check-fixture']\n";
 const TRIGGER_DIRECTORY: &str = "sets/core/reviews/triggered-fixture";
 const TRIGGER_RULE: &str = "id = 'triggered-fixture'\nversion = '1.1'\ndescription = 'Triggered'\n[review]\nprompt = 'prompt.md'\ntrigger = { changed_files = ['src/**'] }\n";
 const PROMPT: &str = "Inspect the project.\n";
@@ -83,7 +83,7 @@ fn gateway_url(listener: &TcpListener) -> String {
 fn fixture(repository: Option<&str>) -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet"]);
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     let path = root.path().join(".please/config.toml");
     let config = fs::read_to_string(&path).unwrap();
     let identity = repository.map_or_else(String::new, |value| format!("repository = {value:?}\n"));
@@ -862,7 +862,11 @@ fn write_registration_inputs(project: &Path) {
         LOCAL_SET_PATH,
         &format!("{LOCAL_SET}version = '3.1'\n"),
     );
-    support::write(project, ".please/rule-sets/ruleset.yaml", SET_KNOWLEDGE);
+    support::write(
+        project,
+        ".please/rulesets/local/ruleset.yaml",
+        SET_KNOWLEDGE,
+    );
     support::write(
         project,
         "ruleset.toml",
@@ -1064,19 +1068,19 @@ fn registers_rules_then_local_and_shareable_rule_sets_then_targets() {
         assert_eq!(
             sets,
             json!({"commit": rules["commit"], "sets": [
-                {"source": REGISTRATION_REPOSITORY, "path": ".please/rule-sets", "id": "local",
+                {"source": REGISTRATION_REPOSITORY, "path": ".please/rulesets/local", "id": "local",
                  "version": "3.1", "name": "Local checks", "description": "The local set",
                  "knowledge": knowledge, "members": [check_member],
                  "definition": {"id": "local", "name": "Local checks",
                                 "description": "The local set", "run_at": ["check"],
-                                "rules": ["check-fixture"]}},
+                                "rules": [CHECK_DIRECTORY]}},
                 {"source": REGISTRATION_REPOSITORY, "path": ".", "id": "shared",
                  "version": "1.4", "description": "Shared rules", "knowledge": knowledge,
                  "members": [review_member, shared_check_member, triggered_member],
                  "definition": {"id": "shared", "description": "Shared rules",
                                 "run_at": ["check"],
                                 "rules": [REVIEW_DIRECTORY,
-                                          {"id": "./.please/checks/check-fixture",
+                                          {"id": "./.please/rules/checks/check-fixture",
                                            "run_at": ["pre-push"]},
                                           CHECK_DIRECTORY, TRIGGER_DIRECTORY]}},
             ]})
@@ -1204,11 +1208,15 @@ fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
     );
     assert_no_request(&listener);
 
-    support::write(project, ".please/rule-sets/ruleset.yaml", SET_KNOWLEDGE);
+    support::write(
+        project,
+        ".please/rulesets/local/ruleset.yaml",
+        SET_KNOWLEDGE,
+    );
     support::commit_all(project);
     support::write(
         project,
-        ".please/rule-sets/ruleset.yaml",
+        ".please/rulesets/local/ruleset.yaml",
         "purpose: Uncommitted\n",
     );
     assert_output(&invoke(), 2, "ruleset.yaml differs from the current commit");
@@ -1545,7 +1553,7 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
         "test -z \"${PLEASE_GATEWAY_KEY+x}\"\n",
     );
     support::check(root, "failing", &["commit-msg"], "exit 1\n");
-    fs::remove_dir_all(root.join(".please/checks/always-ok")).unwrap();
+    fs::remove_dir_all(root.join(".please/rules/checks/always-ok")).unwrap();
     support::commit_all(root);
     assert!(cli(root, &["sync", "--yes"], None).status.success());
 
@@ -1578,7 +1586,7 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
             document["results"],
             json!([{
                 "id": rule, "kind": "check", "status": verdict,
-                "rule": {"id": rule, "path": format!(".please/checks/{rule}"), "source": "fixture.example/owner/repo"}
+                "rule": {"id": rule, "path": format!(".please/rules/checks/{rule}"), "source": "fixture.example/owner/repo"}
             }])
         );
         let saved = report::read(root).unwrap();
@@ -1878,7 +1886,7 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
     );
     support::configure_adapter(root.path());
     let review_path = support::review_path(root.path(), "advisory");
-    fs::write(
+    support::write_fixture(
         review_path,
         "id = 'advisory'\ndescription = 'Fixture'\nenabled = true\nblocking = false\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n"
     ).unwrap();
@@ -1897,13 +1905,13 @@ fn projects_newest_failed_report_and_preserves_saved_evidence() {
             "overall": "FAIL",
             "results": [
                 {"id": "failing", "kind": "check", "status": "FAIL", "rule": {
-                    "source": "fixture.example/owner/repo", "path": ".please/checks/failing", "id": "failing"
+                    "source": "fixture.example/owner/repo", "path": ".please/rules/checks/failing", "id": "failing"
                 }},
                 {"id": "passing", "kind": "check", "status": "PASS", "rule": {
-                    "source": "fixture.example/owner/repo", "path": ".please/checks/passing", "id": "passing"
+                    "source": "fixture.example/owner/repo", "path": ".please/rules/checks/passing", "id": "passing"
                 }},
                 {"id": "advisory", "kind": "review", "status": "NOT_RUN", "rule": {
-                    "source": "fixture.example/owner/repo", "path": ".please/reviews/advisory", "id": "advisory"
+                    "source": "fixture.example/owner/repo", "path": ".please/rules/reviews/advisory", "id": "advisory"
                 }},
             ],
         })
@@ -2000,7 +2008,7 @@ fn expected_results(items: &[report::Item], published: &Value) -> Vec<Value> {
             "unversioned" | "no-knowledge" => {
                 let identity = json!({
                     "source": "project.example.invalid/owner/project",
-                    "path": format!(".please/checks/{}", item.id),
+                    "path": format!(".please/rules/checks/{}", item.id),
                     "id": item.id,
                 });
                 let mut expected = identity.clone();
@@ -2062,16 +2070,16 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     support::write(
         project,
         LOCAL_SET_PATH,
-        "id = 'local'\nversion = '1.2'\ndescription = 'Fixture'\nrun_at = ['pre-push']\nrules = [{ id = 'unversioned', run_at = ['verify'] }]\n",
+        "id = 'local'\nversion = '1.2'\ndescription = 'Fixture'\nrun_at = ['pre-push']\nrules = [{ id = '.please/rules/checks/unversioned', run_at = ['verify'] }]\n",
     );
     support::write(
         project,
-        ".please/rule-sets/other.toml",
-        "id = 'other'\nversion = '1.0'\ndescription = 'Fixture'\nrun_at = ['pre-push']\nrules = ['unversioned']\n",
+        ".please/rulesets/other/ruleset.toml",
+        "id = 'other'\nversion = '1.0'\ndescription = 'Fixture'\nrun_at = ['pre-push']\nrules = ['.please/rules/checks/unversioned']\n",
     );
     support::write(
         project,
-        ".please/checks/no-knowledge/rule.toml",
+        ".please/rules/checks/no-knowledge/rule.toml",
         "id = 'no-knowledge'\nversion = '1.0'\ndescription = 'Fixture'\nrun_at = ['verify']\n[check]\ncommand = 'git --version'\n",
     );
     let file_selector = format!("file://{}", remote.path().display());
@@ -2152,7 +2160,7 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
         json!([
             {
                 "source": "project.example.invalid/owner/project",
-                "path": ".please/rule-sets",
+                "path": ".please/rulesets/local",
                 "id": "local",
                 "version": "1.2",
                 "execution_points": ["verify"],

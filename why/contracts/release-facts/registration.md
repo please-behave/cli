@@ -61,12 +61,9 @@ that end with the [diagnostic suffix](record.md#diagnostic-suffix).
 
 ## Rule Sets
 
-Registration includes local format 2 definitions in
-`.please/rulesets/<id>/ruleset.toml`, format 1 definitions in
-`.please/rule-sets/*.toml`, and shareable `ruleset.toml` definitions in the
-source repository. Format 1 local sets resolve members by local ID.
-Definitions named `ruleset.toml` reference Rule directories relative to the
-repository root, as for an import.
+Registration includes local definitions in `.please/rulesets/<id>/ruleset.toml`
+and shareable `ruleset.toml` definitions in the source repository. These definitions
+reference Rule directories relative to the repository root, as for an import.
 The set's path identifies its containing directory.
 
 Before sending any batch, the command prepares each set using its committed

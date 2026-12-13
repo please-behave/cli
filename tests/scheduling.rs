@@ -24,7 +24,7 @@ fn project() -> tempfile::TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::commit_all(root.path());
     support::check(root.path(), "a", &["check"], "exit 0");
     support::check(root.path(), "b", &["check"], "exit 0");
@@ -127,7 +127,7 @@ fn review_history_orders_calls_and_preserves_result_order() {
     support::configure_adapter(root.path());
     support::write(root.path(), "evidence", "Evidence\n");
     for (id, diff) in [("r-a", false), ("r-b", true), ("r-c", true)] {
-        fs::write(support::review_path(root.path(), id), format!("id = '{id}'\ndescription = 'Review'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\ninclude_change_set = {diff}\n")).unwrap();
+        support::write_fixture(support::review_path(root.path(), id), format!("id = '{id}'\ndescription = 'Review'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\ninclude_change_set = {diff}\n")).unwrap();
     }
     let cache = root.path().join(".git/please-scheduling.json");
     let execute = || {
@@ -254,7 +254,7 @@ fn remaining_dependency_path_orders_dispatch_without_overriding_eligibility() {
     let root = project();
     support::check(root.path(), "c", &["check"], "exit 0");
     support::check(root.path(), "d", &["check"], "exit 0");
-    let path = root.path().join(".please/checks/d/rule.toml");
+    let path = root.path().join(".please/rules/checks/d/rule.toml");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, format!("depends_on = ['c']\n{text}")).unwrap();
     fs::write(
@@ -280,8 +280,11 @@ fn remaining_dependency_path_orders_dispatch_without_overriding_eligibility() {
 fn scheduling_priorities_and_estimates_are_not_configurable() {
     // @verifies REQ-0049: neither rules nor the project configuration accept scheduling settings.
     for (file, setting) in [
-        (".please/checks/a/rule.toml", "priority = 5\n"),
-        (".please/checks/a/rule.toml", "estimated_duration_ms = 5\n"),
+        (".please/rules/checks/a/rule.toml", "priority = 5\n"),
+        (
+            ".please/rules/checks/a/rule.toml",
+            "estimated_duration_ms = 5\n",
+        ),
         (".please/config.toml", "priority = 5\n"),
         (".please/config.toml", "estimated_duration_ms = 5\n"),
     ] {
@@ -320,7 +323,9 @@ fn gated_run(
             &["check"],
             &format!("while [ ! -f .git/release-{id} ]; do sleep 0.01; done"),
         );
-        let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+        let path = root
+            .path()
+            .join(format!(".please/rules/checks/{id}/rule.toml"));
         let text = fs::read_to_string(&path).unwrap();
         let text = format!("depends_on = {dependencies:?}\n{text}");
         let text = match resource {

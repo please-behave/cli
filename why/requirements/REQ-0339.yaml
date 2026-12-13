@@ -4,7 +4,8 @@ area: reporting
 description: >-
   The result of a review whose adapter call was made must record the ID of the
   named adapter profile that produced it, and omit the adapter profile when the review
-  used the unnamed format 1 default adapter profile or made no adapter call.
+  made no adapter call. Previously saved results may omit it for calls using an
+  unnamed adapter profile.
 rationale: >-
   One run can use several adapter profiles, so only the individual result can
   say which entry produced it.

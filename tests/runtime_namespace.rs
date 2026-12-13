@@ -26,10 +26,10 @@ fn fixture() -> tempfile::TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
-    fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/reviews")).unwrap();
     root
 }
 
@@ -47,7 +47,7 @@ fn product_prefix_is_reserved_for_rules_and_adapters() {
     assert!(config::load(root.path()).is_ok());
     write(
         root.path(),
-        ".please/adapters/please-adapter.toml",
+        ".please/adapters/please-adapter/adapter.toml",
         "command = 'fake-adapter'\ntimeout_seconds = 5\n",
     );
     assert!(

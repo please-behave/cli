@@ -6,29 +6,17 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "kind",
+    "format",
     "project"
   ],
-  "if": {
-    "required": ["format"],
-    "properties": {
-      "format": { "const": 2 }
-    }
-  },
-  "then": {
-    "required": ["kind"]
-  },
-  "else": {
-    "not": {
-      "required": ["default_adapter"]
-    }
-  },
   "properties": {
     "kind": {
       "const": "please-behave/project"
     },
     "format": {
       "type": "integer",
-      "enum": [1, 2]
+      "const": 2
     },
     "default_adapter": {
       "type": "string",

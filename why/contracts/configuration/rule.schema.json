@@ -3,9 +3,11 @@
   "$id": "https://github.com/please-behave/cli/why/contracts/configuration/rule.schema.json",
   "title": "Governance Rule definition",
   "type": "object",
-  "description": "A local format 2 Rule requires both header fields with format 2. The CLI checks this against the project layout.",
+  "description": "Local and imported Rules declare the Governance Configuration API version.",
   "additionalProperties": false,
   "required": [
+    "kind",
+    "format",
     "id",
     "description"
   ],
@@ -15,7 +17,7 @@
     },
     "format": {
       "type": "integer",
-      "enum": [1, 2]
+      "const": 2
     },
     "id": {
       "type": "string",

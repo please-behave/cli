@@ -3,27 +3,45 @@ use std::{fs, path::Path, process::Command};
 pub fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
+    write_fixture(path, text).unwrap();
 }
 
-pub fn init_legacy_fixture(root: &Path) {
+pub fn write_fixture(path: impl AsRef<Path>, text: impl AsRef<str>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    let text = text.as_ref();
+    let name = path.file_name().and_then(|name| name.to_str());
+    let kind = match name {
+        Some("config.toml") if path.parent().is_some_and(|p| p.ends_with(".please")) => {
+            Some("project")
+        }
+        Some("rule.toml") => Some("rule"),
+        Some("ruleset.toml") => Some("rule-set"),
+        Some("adapter.toml") => Some("adapter"),
+        Some(_)
+            if path.extension().is_some_and(|ext| ext == "toml")
+                && path.parent().is_some_and(|p| p.ends_with("adapters")) =>
+        {
+            Some("adapter")
+        }
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        if !text
+            .lines()
+            .any(|line| line.starts_with("kind =") || line.starts_with("format ="))
+        {
+            return fs::write(path, configuration_text(kind, text));
+        }
+    }
+    fs::write(path, text)
+}
+
+pub fn configuration_text(kind: &str, body: &str) -> String {
+    format!("kind = 'please-behave/{kind}'\nformat = 2\n{body}")
+}
+
+pub fn init_fixture(root: &Path) {
     please::init::init(root).unwrap();
-    let directory = root.join(".please");
-    for kind in ["checks", "reviews"] {
-        fs::rename(directory.join("rules").join(kind), directory.join(kind)).unwrap();
-    }
-    fs::remove_dir(directory.join("rules")).unwrap();
-    for path in [
-        "config.toml",
-        "checks/always-ok/rule.toml",
-        "checks/deliberately-failing/rule.toml",
-        "reviews/product-consistency/rule.toml",
-    ] {
-        let path = directory.join(path);
-        let text = fs::read_to_string(&path).unwrap();
-        let (_, definition) = text.split_once("format = 2\n").unwrap();
-        fs::write(path, definition).unwrap();
-    }
 }
 
 pub fn check(root: &Path, id: &str, at: &[&str], script: &str) {
@@ -39,19 +57,23 @@ pub fn check_args(root: &Path, id: &str, at: &[&str], arguments: &str, script: &
     let command = command.trim_end();
     write(
         root,
-        &format!(".please/checks/{id}/rule.toml"),
+        &format!(".please/rules/checks/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Test check'\nenabled = true\nrun_at = {at:?}\n[check]\ncommand = {command:?}\ntimeout_seconds = 10\n"
         ),
     );
-    write(root, &format!(".please/checks/{id}/entrypoint"), script);
+    write(
+        root,
+        &format!(".please/rules/checks/{id}/entrypoint"),
+        script,
+    );
 }
 
 pub fn review_path(root: &Path, id: &str) -> std::path::PathBuf {
-    let directory = root.join(".please/reviews").join(id);
+    let directory = root.join(".please/rules/reviews").join(id);
     fs::create_dir_all(&directory).unwrap();
     fs::copy(
-        root.join(".please/reviews/product-consistency/prompt.md"),
+        root.join(".please/rules/reviews/product-consistency/prompt.md"),
         directory.join("prompt.md"),
     )
     .unwrap();
@@ -60,11 +82,19 @@ pub fn review_path(root: &Path, id: &str) -> std::path::PathBuf {
 
 /// Explicit test configuration; no executable is launched by in-memory adapters.
 pub fn configure_adapter(root: &Path) {
-    write(
-        root,
-        ".please/adapter.toml",
-        "command = 'fake-adapter'\ntimeout_seconds = 180\n",
-    );
+    write_default_adapter(root, "command = 'fake-adapter'\ntimeout_seconds = 180\n");
+}
+
+pub fn write_default_adapter(root: &Path, definition: &str) {
+    let config = root.join(".please/config.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    if !text
+        .lines()
+        .any(|line| line.starts_with("default_adapter ="))
+    {
+        fs::write(config, format!("default_adapter = 'default'\n{text}")).unwrap();
+    }
+    write(root, ".please/adapters/default/adapter.toml", definition);
 }
 
 /// Provider-neutral process fixture validating execution context.

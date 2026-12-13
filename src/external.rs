@@ -580,12 +580,9 @@ fn add_adapter_import(
         "duplicate adapter profile identifier {id:?}; adapter profile overrides are unsupported"
     );
     ensure_adapter_capacity(project)?;
-    let adapter: config::AdapterProfile = crate::discovery::document(
-        &checkout,
-        &Path::new(&import.path).join("adapter.toml"),
-        crate::discovery::Layout::Legacy,
-    )
-    .with_context(|| format!("invalid external adapter profile {id:?}"))?;
+    let adapter: config::AdapterProfile =
+        crate::discovery::document(&checkout, &Path::new(&import.path).join("adapter.toml"))
+            .with_context(|| format!("invalid external adapter profile {id:?}"))?;
     config::validate_adapter(&adapter)
         .with_context(|| format!("invalid external adapter profile {id:?}"))?;
     let source = AdapterSource {

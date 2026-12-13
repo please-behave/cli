@@ -34,11 +34,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     );
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
+use support::write;
 fn commit(root: &Path) -> String {
     git(root, &["add", "."]);
     git(root, &["commit", "--quiet", "-m", "fixture"]);
@@ -88,7 +84,7 @@ fn check_dependencies_are_qualified_per_binding_and_consumer_references_are_exac
         .id
         .clone();
     support::check(&f.root, "consumer", &["check"], "exit 0");
-    let path = f.root.join(".please/checks/consumer/rule.toml");
+    let path = f.root.join(".please/rules/checks/consumer/rule.toml");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, format!("depends_on = [{imported:?}]\n{text}")).unwrap();
     loaded = f.load(false).unwrap();
@@ -147,13 +143,14 @@ impl Fixture {
         fs::create_dir(&cache).unwrap();
         git(&root, &["init", "--quiet", "--initial-branch=main"]);
         git(&remote, &["init", "--quiet", "--initial-branch=main"]);
-        support::init_legacy_fixture(&root);
+        support::init_fixture(&root);
         support::commit_all(&root);
         support::configure_adapter(&root);
         write(
             &root,
             ".please/config.toml",
             r#"project = "My_App"
+default_adapter = "default"
 max_display_files = 5
 [execution_points]
 custom = []
@@ -176,6 +173,7 @@ custom = []
     }
     fn untrusted_imports(&self, selections: &[(&str, &str)]) {
         let base = r#"project = "My_App"
+default_adapter = "default"
 max_display_files = 5
 [execution_points]
 custom = []
@@ -1471,12 +1469,13 @@ fn separate_projects_resolving_concurrently_share_one_cache() {
     let second = f.root.with_file_name("second");
     fs::create_dir(&second).unwrap();
     git(&second, &["init", "--quiet"]);
-    support::init_legacy_fixture(&second);
+    support::init_fixture(&second);
     fs::copy(
         f.root.join(".please/config.toml"),
         second.join(".please/config.toml"),
     )
     .unwrap();
+    support::configure_adapter(&second);
     std::thread::scope(|scope| {
         let a = scope.spawn(|| f.load(true).unwrap());
         let b = scope.spawn(|| {
@@ -1703,7 +1702,9 @@ fn moved_tags_refresh_but_cached_execution_remains_on_the_validated_commit() {
 }
 
 fn mapped_imports(f: &Fixture, mappings: &[(&str, &str)], custom: &[&str]) {
-    let mut text = format!("project = 'My_App'\n[execution_points]\ncustom = {custom:?}\n");
+    let mut text = format!(
+        "project = 'My_App'\ndefault_adapter = 'default'\n[execution_points]\ncustom = {custom:?}\n"
+    );
     support::trust(&f.config, &f.remote);
     for (path, mapping) in mappings {
         _ = writeln!(
@@ -1977,14 +1978,18 @@ fn built_in_hooks_execute_imported_and_local_rules_with_message_context() {
     f.imports(&[("repository", "main")]);
     write(
         &f.root,
-        ".please/checks/local/rule.toml",
+        ".please/rules/checks/local/rule.toml",
         "id = 'local'\ndescription = 'Standalone local hook Rule'\nrun_at = ['pre-commit']\n[check]\ncommand = 'sh @rule/index.sh'\n",
     );
-    write(&f.root, ".please/checks/local/index.sh", "git --version\n");
     write(
         &f.root,
-        ".please/rule-sets/local.toml",
-        "id = 'local-set'\ndescription = 'Local set hook assignments'\nrules = ['always-ok']\nrun_at = ['pre-commit', 'commit-msg', 'pre-push']\n",
+        ".please/rules/checks/local/index.sh",
+        "git --version\n",
+    );
+    write(
+        &f.root,
+        ".please/rulesets/local/ruleset.toml",
+        "id = 'local-set'\ndescription = 'Local set hook assignments'\nrules = ['.please/rules/checks/always-ok']\nrun_at = ['pre-commit', 'commit-msg', 'pre-push']\n",
     );
     let setup = cli(&f, &["sync", "--yes"]);
     assert!(
@@ -2039,7 +2044,7 @@ fn built_in_hooks_execute_imported_and_local_rules_with_message_context() {
 fn check_only_configuration_creates_no_hooks_or_workflows() {
     let f = Fixture::new();
     f.imports(&[]);
-    let file = f.root.join(".please/checks/always-ok/rule.toml");
+    let file = f.root.join(".please/rules/checks/always-ok/rule.toml");
     fs::write(
         &file,
         fs::read_to_string(&file)
@@ -2304,8 +2309,8 @@ fn shared_rules_are_reused_across_sets_and_points_offline() {
     // @verifies REQ-0192: multiple rule sets share rule directories referenced from the repository root.
     // @verifies REQ-0187, REQ-0193, REQ-0206: separate bindings, referenced definitions only, offline execution.
     let f = Fixture::new();
-    fs::remove_dir_all(f.root.join(".please/checks")).unwrap();
-    fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
+    fs::remove_dir_all(f.root.join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(f.root.join(".please/rules/reviews")).unwrap();
     fs::create_dir_all(f.remote.join("rules/checks")).unwrap();
     fs::rename(
         f.remote.join("repository/checks/required-files"),
@@ -2514,7 +2519,7 @@ printf '%s' "$point"
         "@context @param/label @rule/resource",
         script,
     );
-    let path = f.root.join(".please/checks/local-context/rule.toml");
+    let path = f.root.join(".please/rules/checks/local-context/rule.toml");
     fs::write(
         &path,
         format!(
@@ -2525,17 +2530,17 @@ printf '%s' "$point"
     .unwrap();
     write(
         &f.root,
-        ".please/checks/local-context/resource",
+        ".please/rules/checks/local-context/resource",
         "bundled\n",
     );
     write(
         &f.root,
-        ".please/reviews/local-context/rule.toml",
+        ".please/rules/reviews/local-context/rule.toml",
         "id = 'local-review'\ndescription = 'Local context'\nrun_at = ['verify']\n[review]\nprompt = 'prompt.md'\n",
     );
     write(
         &f.root,
-        ".please/reviews/local-context/prompt.md",
+        ".please/rules/reviews/local-context/prompt.md",
         "Inspect evidence.",
     );
     write(&f.root, "evidence", "Evidence\n");
@@ -2905,7 +2910,7 @@ fn exclusive_resources_coordinate_local_and_imported_bindings() {
     let revision = commit(&f.remote);
     f.imports(&[("repository", &revision), ("software", &revision)]);
     support::check(&f.root, "a-local", &["check"], "git --version");
-    let rule = f.root.join(".please/checks/a-local/rule.toml");
+    let rule = f.root.join(".please/rules/checks/a-local/rule.toml");
     fs::write(
         &rule,
         format!(
@@ -3048,11 +3053,17 @@ fn write_label_definitions(root: &Path, directory: &str, label: &str, value: &st
     } else {
         "local-chosen"
     };
+    let adapter_path = if imported {
+        format!("{directory}/adapters/{adapter}.toml")
+    } else {
+        format!("{directory}/adapters/{adapter}/adapter.toml")
+    };
     write(
         root,
-        &format!("{directory}/adapters/{adapter}.toml"),
+        &adapter_path,
         "command = 'fake-adapter'\ntimeout_seconds = 17\n[parameters]\nmodel = 'synthetic-model'\n",
     );
+    let directory = if imported { directory } else { ".please/rules" };
     let parameter = if imported {
         "required = true".to_owned()
     } else {
@@ -3125,8 +3136,8 @@ impl Adapter for Inspect {
 fn coordinated_display_renames_preserve_local_and_imported_execution() {
     // @verifies REQ-0137: labels cannot affect identity, selection, order, delivered parameters or adapters.
     let f = Fixture::new();
-    fs::remove_dir_all(f.root.join(".please/checks")).unwrap();
-    fs::remove_dir_all(f.root.join(".please/reviews")).unwrap();
+    fs::remove_dir_all(f.root.join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(f.root.join(".please/rules/reviews")).unwrap();
     write(&f.root, "evidence", "changed evidence\n");
     write(
         &f.remote,
@@ -3592,35 +3603,30 @@ fn repositories_are_identified_by_lexically_normalized_location() {
 }
 
 #[test]
-fn imports_accept_headerless_and_version_two_definitions() {
+fn imports_reject_headerless_documents_with_migration_hint() {
     // @verifies REQ-0192, REQ-0284, REQ-0331
     let f = Fixture::new();
-    let set = "repository/ruleset.toml";
-    let rule = "repository/checks/required-files/rule.toml";
-    let original = f.load(true).unwrap().checks.len();
-    let legacy = git(&f.remote, &["rev-parse", "HEAD"]);
-    f.imports(&[("repository", &legacy)]);
-    assert_eq!(f.load(true).unwrap().checks.len(), original + 1);
-
-    for (path, kind) in [(set, "rule-set"), (rule, "rule")] {
-        let text = fs::read_to_string(f.remote.join(path)).unwrap();
-        write(
-            &f.remote,
-            path,
-            &format!("kind = 'please-behave/{kind}'\nformat = 2\n{text}"),
-        );
-    }
-    let current = commit(&f.remote);
-    f.imports(&[("repository", &current)]);
-    assert_eq!(f.load(true).unwrap().checks.len(), original + 1);
-
-    let text = fs::read_to_string(f.remote.join(rule)).unwrap();
-    write(&f.remote, rule, &text.replace("format = 2", "format = 3"));
-    let invalid = commit(&f.remote);
-    f.imports(&[("repository", &invalid)]);
-    let error = format!("{:#}", f.load(true).unwrap_err());
-    assert!(
-        error.contains(rule) && error.contains("unsupported format"),
-        "{error}"
+    write(
+        &f.remote,
+        "repository/adapters/audit.toml",
+        "command = 'fake-adapter'\n",
     );
+    for path in [
+        "repository/ruleset.toml",
+        "repository/checks/required-files/rule.toml",
+        "repository/adapters/audit.toml",
+    ] {
+        let full = f.remote.join(path);
+        let text = fs::read_to_string(&full).unwrap();
+        let body = text.split_once("format = 2\n").unwrap().1;
+        fs::write(&full, body).unwrap();
+        let revision = commit(&f.remote);
+        f.imports(&[("repository", &revision)]);
+        let error = format!("{:#}", f.load(true).unwrap_err());
+        assert!(
+            error.contains(path) && error.contains("#migrate-from-format-1"),
+            "{error}"
+        );
+        fs::write(full, text).unwrap();
+    }
 }

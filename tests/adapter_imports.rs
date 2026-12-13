@@ -98,10 +98,10 @@ print(json.dumps({'protocol_version':1, 'reason':'Evidence inspected', 'findings
         );
         let rules_ref = commit(&rules);
         let adapter_ref = commit(&adapters);
-        support::init_legacy_fixture(&consumer);
+        support::init_fixture(&consumer);
         support::commit_all(&consumer);
-        fs::remove_dir_all(consumer.join(".please/checks")).unwrap();
-        fs::remove_dir_all(consumer.join(".please/reviews")).unwrap();
+        fs::remove_dir_all(consumer.join(".please/rules/checks")).unwrap();
+        fs::remove_dir_all(consumer.join(".please/rules/reviews")).unwrap();
         support::write(&consumer, "evidence", "Verified evidence\n");
         support::write(&consumer, ".gitignore", ".please/reports/\n");
         let fixture = Self {
@@ -227,7 +227,11 @@ fn separate_adapter_and_ruleset_repositories_run_offline() {
         }
     }
     assert!(f.consumer.join(".git/adapter-called").is_file());
-    assert!(!f.consumer.join(".please/adapters/quality.toml").exists());
+    assert!(
+        !f.consumer
+            .join(".please/adapters/quality/adapter.toml")
+            .exists()
+    );
     assert!(!f.consumer.join(".please/adapters").exists());
     assert_eq!(report::read(&f.consumer).unwrap().overall, Status::Pass);
     assert!(
@@ -327,11 +331,11 @@ fn collisions_and_unsafe_resources_fail_without_publishing_state() {
     fs::write(&central, original).unwrap();
     support::write(
         &f.consumer,
-        ".please/adapters/quality.toml",
+        ".please/adapters/quality/adapter.toml",
         "command = 'unused'\ntimeout_seconds = 5\n",
     );
     assert!(format!("{:#}", f.load(true).unwrap_err()).contains("duplicate adapter"));
-    fs::remove_file(f.consumer.join(".please/adapters/quality.toml")).unwrap();
+    fs::remove_dir_all(f.consumer.join(".please/adapters/quality")).unwrap();
     for token in [
         "@adapter/../adapter.py",
         "@source/../adapter.py",
@@ -341,7 +345,7 @@ fn collisions_and_unsafe_resources_fail_without_publishing_state() {
         "@adapter",
     ] {
         let path = f.adapters.join("packages/quality/adapter.toml");
-        fs::write(
+        support::write_fixture(
             &path,
             format!("command = 'python3'\nargs = [{token:?}]\ntimeout_seconds = 5\n"),
         )
@@ -536,4 +540,23 @@ print(json.dumps({'protocol_version':1,'reason':'Message inspected','findings':[
         Some("fix: preserve focus\n\nUnsent body")
     );
     assert!(!f.consumer.join(".please/adapters").exists());
+}
+
+#[test]
+fn independent_adapter_imports_require_a_header() {
+    // @verifies REQ-0284, REQ-0331
+    let mut f = Fixture::new();
+    let path = "packages/quality/adapter.toml";
+    let full = f.adapters.join(path);
+    let definition = fs::read_to_string(&full).unwrap();
+    let (_, body) = definition.split_once("format = 2\n").unwrap();
+    fs::write(full, body).unwrap();
+    f.adapter_ref = commit(&f.adapters);
+    f.configure(true, true);
+
+    let error = format!("{:#}", f.load(true).unwrap_err());
+    assert!(
+        error.contains(path) && error.contains("#migrate-from-format-1"),
+        "{error}"
+    );
 }

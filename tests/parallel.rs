@@ -25,7 +25,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::commit_all(root.path());
     support::configure_adapter(root.path());
     root
@@ -102,7 +102,7 @@ fn defaults_overrides_validation_and_semantic_identity() {
     assert!(matches!(cli.command, Words::Run { max_parallel: Some(n), .. } if n.get() == 6));
     for resource in ["", " leading", "trailing ", "two\nlines", "escape\u{1b}"] {
         support::check(root.path(), "invalid", &["check"], "exit 0");
-        let path = root.path().join(".please/checks/invalid/rule.toml");
+        let path = root.path().join(".please/rules/checks/invalid/rule.toml");
         let text = fs::read_to_string(&path)
             .unwrap()
             .replace("enabled = true", "enabled = false");
@@ -194,7 +194,9 @@ fn failures_timeouts_and_spawn_errors_release_resources() {
         support::check(root.path(), "a", &["check"], script);
         support::check(root.path(), "b", &["check"], "printf recovered");
         for id in ["a", "b"] {
-            let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+            let path = root
+                .path()
+                .join(format!(".please/rules/checks/{id}/rule.toml"));
             let text = fs::read_to_string(&path)
                 .unwrap()
                 .replace("timeout_seconds = 10", "timeout_seconds = 1");
@@ -203,7 +205,7 @@ fn failures_timeouts_and_spawn_errors_release_resources() {
         let report = verify(&root);
         assert_ne!(report.results[0].status, Status::Pass);
         assert_eq!(report.results[1].status, Status::Pass);
-        let path = root.path().join(".please/checks/a/rule.toml");
+        let path = root.path().join(".please/rules/checks/a/rule.toml");
         fs::write(
             &path,
             fs::read_to_string(&path)

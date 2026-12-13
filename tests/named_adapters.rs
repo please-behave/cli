@@ -34,18 +34,22 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn project() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet", "--initial-branch=main"]);
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::commit_all(root.path());
-    support::configure_adapter(root.path());
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
-    fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/reviews")).unwrap();
     write(root.path(), "evidence", "Evidence\n");
     root
 }
 fn adapter(root: &Path, directory: &str, id: &str, model: &str) {
+    let path = if directory == ".please" {
+        format!(".please/adapters/{id}/adapter.toml")
+    } else {
+        format!("{directory}/adapters/{id}.toml")
+    };
     write(
         root,
-        &format!("{directory}/adapters/{id}.toml"),
+        &path,
         &format!(
             "command = 'fake-adapter'\ntimeout_seconds = 17\n[parameters]\nlabel = {model:?}\n"
         ),
@@ -55,6 +59,11 @@ fn review(root: &Path, directory: &str, id: &str, reference: Option<&str>, param
     let reference = reference
         .map(|id| format!("adapter = {id:?}\n"))
         .unwrap_or_default();
+    let directory = if directory == ".please" {
+        ".please/rules"
+    } else {
+        directory
+    };
     write(
         root,
         &format!("{directory}/reviews/{id}/rule.toml"),
@@ -70,18 +79,19 @@ fn review(root: &Path, directory: &str, id: &str, reference: Option<&str>, param
 }
 
 #[test]
-fn named_references_load_without_changing_legacy_defaults() {
+fn explicit_and_default_adapter_profiles_resolve_independently() {
     // @verifies REQ-0214: explicit adapter references and the optional default resolve independently.
     let root = project();
+    support::configure_adapter(root.path());
     adapter(root.path(), ".please", "quality", "quality-model");
     adapter(root.path(), ".please", "fast", "fast-model");
     review(root.path(), ".please", "named", Some("quality"), "");
-    review(root.path(), ".please", "legacy", None, "");
+    review(root.path(), ".please", "default", None, "");
     let p = config::load(root.path()).unwrap();
-    assert_eq!(p.adapters.len(), 2);
+    assert_eq!(p.adapters.len(), 3);
     assert_eq!(
         p.review_adapter(&p.reviews[0]).unwrap().parameters,
-        p.adapter.as_ref().unwrap().parameters
+        p.adapters["default"].parameters
     );
     assert_eq!(
         p.review_adapter(&p.reviews[1]).unwrap().parameters["label"].as_str(),
@@ -89,7 +99,7 @@ fn named_references_load_without_changing_legacy_defaults() {
     );
     let plan = planner::build(&p, Some("check"), false).unwrap().plan;
     assert_eq!(plan.planned_model_calls, 2);
-    assert!(plan.scheduled[0].adapter_profile.is_none());
+    assert_eq!(plan.scheduled[0].adapter.as_deref(), Some("default"));
     assert_eq!(plan.scheduled[1].adapter.as_deref(), Some("quality"));
     assert_eq!(
         plan.scheduled[1]
@@ -99,8 +109,6 @@ fn named_references_load_without_changing_legacy_defaults() {
             .timeout_seconds,
         17
     );
-    fs::remove_file(root.path().join(".please/adapter.toml")).unwrap();
-    assert!(config::load(root.path()).unwrap().adapter.is_none());
 }
 
 struct Recording(Mutex<Vec<(String, Vec<String>)>>);
@@ -122,6 +130,7 @@ impl Adapter for Recording {
 #[test]
 fn calls_and_saved_reports_keep_adapter_and_parameter_boundaries() {
     let root = project();
+    support::configure_adapter(root.path());
     adapter(root.path(), ".please", "first", "first-model");
     adapter(root.path(), ".please", "second", "second-model");
     for (id, reference, parameters) in [
@@ -167,7 +176,7 @@ fn calls_and_saved_reports_keep_adapter_and_parameter_boundaries() {
     assert!(calls.iter().any(|(_, ids)| ids == &["d"]));
     assert!(calls.iter().any(|(_, ids)| ids == &["e"]));
     let saved = report::read(root.path()).unwrap();
-    // @verifies REQ-0339: each result names the adapter entry that produced it; the default has no ID.
+    // @verifies REQ-0339: each result names the adapter entry that produced it; including the default.
     let adapters: Vec<_> = saved
         .results
         .iter()
@@ -179,8 +188,8 @@ fn calls_and_saved_reports_keep_adapter_and_parameter_boundaries() {
             ("a", Some("first")),
             ("b", Some("first")),
             ("c", Some("second")),
-            ("d", None),
-            ("e", None),
+            ("d", Some("default")),
+            ("e", Some("default")),
             ("f", Some("first")),
         ]
     );
@@ -407,10 +416,10 @@ fn adapter_files_preserve_source_boundaries() {
     let root = project();
     let outside = tempfile::tempdir().unwrap();
     adapter(outside.path(), ".please", "quality", "model");
-    fs::create_dir(root.path().join(".please/adapters")).unwrap();
+    fs::create_dir_all(root.path().join(".please/adapters/quality")).unwrap();
     symlink(
-        outside.path().join(".please/adapters/quality.toml"),
-        root.path().join(".please/adapters/quality.toml"),
+        outside.path().join(".please/adapters/quality/adapter.toml"),
+        root.path().join(".please/adapters/quality/adapter.toml"),
     )
     .unwrap();
     assert!(config::load(root.path()).is_err());
@@ -510,13 +519,13 @@ fn format_two_resolves_default_and_named_adapter_packages() {
     assert_eq!(report.results[1].adapter.as_deref(), Some("fast"));
 
     let path = ".please/adapters/quality/adapter.toml";
-    for header in ["", "kind = 'please-behave/rule'\nformat = 2\n"] {
-        write(root, path, &format!("{header}{profile}"));
+    for (header, expected) in [
+        ("", "#migrate-from-format-1"),
+        ("kind = 'please-behave/rule'\nformat = 2\n", "expected kind"),
+    ] {
+        fs::write(root.join(path), format!("{header}{profile}")).unwrap();
         let error = format!("{:#}", config::load(root).unwrap_err());
-        assert!(
-            error.contains(path) && error.contains("expected kind"),
-            "{error}"
-        );
+        assert!(error.contains(path) && error.contains(expected), "{error}");
     }
     write(
         root,

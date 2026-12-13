@@ -21,7 +21,7 @@ fn project() -> TempDir {
             .unwrap()
             .success()
     );
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
     support::commit_all(root.path());
     support::write(root.path(), "evidence", "Evidence\n");
@@ -29,12 +29,14 @@ fn project() -> TempDir {
 }
 fn check(root: &TempDir, id: &str, deps: &[&str], script: &str) {
     support::check(root.path(), id, &["check"], script);
-    let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+    let path = root
+        .path()
+        .join(format!(".please/rules/checks/{id}/rule.toml"));
     let text = fs::read_to_string(&path).unwrap();
     fs::write(path, format!("depends_on = {deps:?}\n{text}")).unwrap();
 }
 fn review(root: &TempDir) {
-    fs::write(support::review_path(root.path(), "review"), "id = 'review'\ndescription = 'Review'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n").unwrap();
+    support::write_fixture(support::review_path(root.path(), "review"), "id = 'review'\ndescription = 'Review'\nrun_at = ['check']\n[review]\nprompt = 'prompt.md'\n").unwrap();
 }
 struct Mock(AtomicUsize);
 impl Adapter for Mock {
@@ -121,7 +123,9 @@ fn chains_branching_and_resources_obey_pass_dependencies() {
                 "test -f '{dir}/build' || exit 1\nmkdir '{dir}/lock' || exit 1\ntouch '{dir}/{id}'\nrmdir '{dir}/lock'"
             ),
         );
-        let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+        let path = root
+            .path()
+            .join(format!(".please/rules/checks/{id}/rule.toml"));
         let text = fs::read_to_string(&path).unwrap();
         fs::write(path, format!("{text}resource = 'shared'\n")).unwrap();
     }
@@ -186,7 +190,9 @@ fn originating_outcome_gates_reviews_and_skips_propagate_without_execution() {
 }
 
 fn disable(root: &TempDir, id: &str) {
-    let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+    let path = root
+        .path()
+        .join(format!(".please/rules/checks/{id}/rule.toml"));
     let text = fs::read_to_string(&path).unwrap();
     fs::write(path, text.replace("enabled = true", "enabled = false")).unwrap();
 }
@@ -250,7 +256,9 @@ fn waiting_checks_leave_concurrency_slots_to_runnable_ones() {
     check(&root, "c-dependent", &["a-holder"], "exit 0");
     check(&root, "d-runnable", &[], &format!("touch '{dir}/done'"));
     for id in ["a-holder", "b-resource"] {
-        let path = root.path().join(format!(".please/checks/{id}/rule.toml"));
+        let path = root
+            .path()
+            .join(format!(".please/rules/checks/{id}/rule.toml"));
         let text = fs::read_to_string(&path).unwrap();
         fs::write(path, format!("{text}resource = 'shared'\n")).unwrap();
     }

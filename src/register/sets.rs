@@ -1,10 +1,5 @@
 use super::{INVALID_RECEIPT, committed_text, knowledge, post};
-use crate::{
-    config,
-    discovery::{self, Layout},
-    limits::MAX_METADATA_BYTES,
-    rule_digest, rules,
-};
+use crate::{config, discovery, limits::MAX_METADATA_BYTES, rule_digest, rules};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,7 +9,6 @@ use std::{
 };
 use ureq::http::{HeaderValue, Uri};
 
-const LOCAL_SETS: &str = ".please/rule-sets";
 const MAX_BATCH_SETS: usize = 100;
 const MAX_MEMBER_POINTS: usize = 64;
 const MAX_RECEIPT_BYTES: u64 = 2 * 1024 * 1024;
@@ -76,7 +70,8 @@ pub(super) fn definition_paths<'a>(
     paths
         .filter_map(|name| {
             let path = Path::new(name);
-            (is_legacy(path) || path.file_name().is_some_and(|name| name == "ruleset.toml"))
+            path.file_name()
+                .is_some_and(|name| name == "ruleset.toml")
                 .then_some((name, path))
         })
         .map(|(name, path)| {
@@ -88,23 +83,6 @@ pub(super) fn definition_paths<'a>(
             Ok(path.to_path_buf())
         })
         .collect()
-}
-
-fn is_legacy(path: &Path) -> bool {
-    path.parent() == Some(Path::new(LOCAL_SETS))
-        && path
-            .extension()
-            .is_some_and(|extension| extension == "toml")
-}
-
-fn local_layout(path: &Path) -> Option<Layout> {
-    if is_legacy(path) {
-        Some(Layout::Legacy)
-    } else if path.parent().and_then(Path::parent) == Some(Path::new(".please/rulesets")) {
-        Some(Layout::Catalog)
-    } else {
-        None
-    }
 }
 
 pub(super) fn prepare<'a>(
@@ -145,9 +123,8 @@ fn prepare_set<'a>(
     rules: &'a BTreeMap<PathBuf, Member>,
 ) -> Result<Set<'a>> {
     let definition = committed_text(root, path, MAX_METADATA_BYTES, tree)?;
-    let layout = local_layout(path);
-    let set: config::RuleSet =
-        discovery::parse_document(&definition, path, layout.unwrap_or(Layout::Legacy))?;
+    let local = path.parent().and_then(Path::parent) == Some(Path::new(".please/rulesets"));
+    let set: config::RuleSet = discovery::parse_document(&definition, path)?;
     let mut definition = rule_digest::definition(&definition, path)?;
     if let Value::Object(members) = &mut definition {
         // The set carries its version separately (ledger:CON-0009).
@@ -167,7 +144,7 @@ fn prepare_set<'a>(
     let mut positions = BTreeMap::new();
     let mut members: Vec<SetMember> = Vec::new();
     for reference in &set.rules {
-        let member = resolve_member(rules, reference.id(), layout).with_context(|| {
+        let member = resolve_member(rules, reference.id(), local).with_context(|| {
             format!(
                 "cannot register Rule Set {} member {:?}",
                 set.id,
@@ -220,16 +197,8 @@ fn validate_points(points: &BTreeSet<String>) -> Result<()> {
 fn resolve_member<'a>(
     rules: &'a BTreeMap<PathBuf, Member>,
     reference: &str,
-    layout: Option<Layout>,
+    local: bool,
 ) -> Result<&'a Member> {
-    if layout == Some(Layout::Legacy) {
-        let mut candidates = rules
-            .iter()
-            .filter(|(path, rule)| rule.id == reference && Layout::Legacy.local_rule(path));
-        let (_, member) = candidates.next().context("unknown rule ID")?;
-        ensure!(candidates.next().is_none(), "ambiguous rule ID");
-        return Ok(member);
-    }
     let path = Path::new(reference);
     config::relative(path)?;
     // Git paths omit redundant components that a Rule directory reference can use.
@@ -246,7 +215,7 @@ fn resolve_member<'a>(
         "rule reference must name a directory directly under checks/ or reviews/"
     );
     ensure!(
-        layout != Some(Layout::Catalog) || Layout::Catalog.local_rule(directory),
+        !local || discovery::local_rule(directory),
         "unknown local rule directory"
     );
     rules.get(directory).context("unknown rule directory")

@@ -41,10 +41,10 @@ fn commit(root: &Path) -> String {
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "-q"]);
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
-    fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/reviews")).unwrap();
     write(root.path(), "evidence", "Evidence\n");
     commit(root.path());
     root
@@ -52,15 +52,19 @@ fn fixture() -> tempfile::TempDir {
 fn review(root: &Path, trigger: &str, extra: &str) {
     write(
         root,
-        ".please/reviews/test/rule.toml",
+        ".please/rules/reviews/test/rule.toml",
         &format!(
             "id = 'review'\ndescription = 'Review evidence'\nrun_at = ['check']\n{extra}\n[review]\nadapter = 'fixture'\nprompt = 'prompt.md'\n{trigger}"
         ),
     );
-    write(root, ".please/reviews/test/prompt.md", "Inspect evidence\n");
     write(
         root,
-        ".please/adapters/fixture.toml",
+        ".please/rules/reviews/test/prompt.md",
+        "Inspect evidence\n",
+    );
+    write(
+        root,
+        ".please/adapters/fixture/adapter.toml",
         "command = 'missing-trigger-test-tool'\ntimeout_seconds = 5\n[requirements]\nenv = ['MISSING_TRIGGER_TEST_CREDENTIAL_15821']\n",
     );
 }
@@ -182,8 +186,8 @@ fn net_comparison_covers_commits_worktree_add_delete_rename_and_unusual_names() 
         "new",
         "staged",
         "space and\nnewline",
-        ".please/reviews/test/rule.toml",
-        ".please/reviews/test/prompt.md",
+        ".please/rules/reviews/test/rule.toml",
+        ".please/rules/reviews/test/prompt.md",
     ] {
         assert!(paths.contains_key(name), "{name}");
     }
@@ -195,7 +199,7 @@ fn net_comparison_covers_commits_worktree_add_delete_rename_and_unusual_names() 
     let (_, head_paths) = git_snapshot::changed_paths(root.path(), "HEAD").unwrap();
     assert!(!head_paths.contains_key("earlier"));
     assert!(!head_paths.contains_key(".please/config.toml"));
-    assert!(!head_paths.contains_key(".please/adapter.toml"));
+    assert!(!head_paths.contains_key(".please/adapters/default/adapter.toml"));
 }
 
 #[test]
@@ -272,7 +276,7 @@ fn preview_and_execution_agree_and_nonmatches_need_no_adapter_or_context() {
         "",
     );
     // Section validity is checked only when a triggered review is scheduled.
-    let file = root.path().join(".please/reviews/test/rule.toml");
+    let file = root.path().join(".please/rules/reviews/test/rule.toml");
     let text = fs::read_to_string(&file).unwrap().replace(
         "[review.trigger]",
         "[[review.context]]\npath = 'evidence'\nheadings = ['Missing']\n[review.trigger]",
@@ -335,7 +339,7 @@ fn missing_invalid_and_shallow_bases_block_but_disabled_and_other_points_do_not(
         "enabled = false",
     );
     assert!(plan(root.path(), None).executable());
-    let file = root.path().join(".please/reviews/test/rule.toml");
+    let file = root.path().join(".please/rules/reviews/test/rule.toml");
     fs::write(
         &file,
         fs::read_to_string(&file)
@@ -375,7 +379,7 @@ fn matched_reviews_preserve_adapter_grouping_and_global_check_gate() {
     // Trigger-free reviews still schedule without a baseline, through an adapter.
     review(root.path(), "", "");
     assert_eq!(plan(root.path(), None).planned_model_calls, 1);
-    let file = root.path().join(".please/reviews/test/rule.toml");
+    let file = root.path().join(".please/rules/reviews/test/rule.toml");
     fs::write(
         &file,
         fs::read_to_string(&file)
@@ -447,14 +451,14 @@ fn matched_triggers_execute_through_adapter_boundary() {
         );
         write(
             root.path(),
-            ".please/reviews/second/rule.toml",
-            &fs::read_to_string(root.path().join(".please/reviews/test/rule.toml"))
+            ".please/rules/reviews/second/rule.toml",
+            &fs::read_to_string(root.path().join(".please/rules/reviews/test/rule.toml"))
                 .unwrap()
                 .replace("id = 'review'", "id = 'second'"),
         );
         write(
             root.path(),
-            ".please/reviews/second/prompt.md",
+            ".please/rules/reviews/second/prompt.md",
             "Inspect evidence too\n",
         );
         write(root.path(), "evidence", "Changed\n");
@@ -464,7 +468,11 @@ fn matched_triggers_execute_through_adapter_boundary() {
             "command = {:?}\ntimeout_seconds = 5\n",
             tool.to_str().unwrap()
         );
-        write(root.path(), ".please/adapters/fixture.toml", &adapter);
+        write(
+            root.path(),
+            ".please/adapters/fixture/adapter.toml",
+            &adapter,
+        );
         let preview = plan(root.path(), Some("HEAD"));
         assert!(preview.executable());
         assert_eq!(preview.planned_model_calls, 2);

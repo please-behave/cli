@@ -6,15 +6,13 @@ context: >-
   contract they implement.
 decision: >-
   In Governance Configuration format 2 (API-0005), an entity is a directory
-  with a fixed-name TOML definition declaring kind and format. The local
-  layout mirrors the catalog. The project's config.toml selects the layout,
-  and local format 2 definitions require both header fields. Keep format 1
-  projects and headerless imported definitions accepted until
-  please-behave/cli#296. Configuration headers are excluded from Rule and
-  Rule Set digest inputs.
+  with a fixed-name TOML definition declaring kind and format. The local layout
+  mirrors the catalog. All local and imported configuration documents require
+  both header fields and format 2. Configuration headers are excluded from Rule
+  and Rule Set digest inputs.
 rationale: >-
-  A shared layout makes definitions recognizable and reusable while allowing
-  a compatible minor CLI release. Under why:DEC-0010 the directory path is part
-  of Rule identity. Moving a local Rule into the new layout creates a new
+  A shared layout makes definitions recognizable and reusable. Requiring headers
+  lets readers identify each document's type and compatibility version. Under
+  why:DEC-0010 the directory path is part of Rule identity. Moving a local Rule into the new layout creates a new
   identity on first registration. The old identity stays registered and
   unused, and results keep the identities with which they were reported.

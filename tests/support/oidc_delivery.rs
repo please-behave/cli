@@ -12,7 +12,7 @@ use std::{
 
 const TOKEN: &str = "fixture.oidc.token";
 const SENDER: &str = "github.com/owner/mixedcase-repo";
-const RULE_PATH: &str = ".please/checks/example";
+const RULE_PATH: &str = ".please/rules/checks/example";
 
 fn git(root: &Path, args: &[&str]) {
     let output = support::command("git")

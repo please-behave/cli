@@ -24,21 +24,25 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "-q", "--initial-branch=main"]);
-    support::init_legacy_fixture(root.path());
+    support::init_fixture(root.path());
     support::configure_adapter(root.path());
-    fs::remove_dir_all(root.path().join(".please/checks")).unwrap();
-    fs::remove_dir_all(root.path().join(".please/reviews")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/checks")).unwrap();
+    fs::remove_dir_all(root.path().join(".please/rules/reviews")).unwrap();
     root
 }
 fn review(root: &Path, id: &str, point: &str, extra: &str) {
     write(
         root,
-        &format!(".please/reviews/{id}/rule.toml"),
+        &format!(".please/rules/reviews/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Review'\nrun_at = [{point:?}]\n[review]\nprompt = 'prompt.md'\n{extra}"
         ),
     );
-    write(root, &format!(".please/reviews/{id}/prompt.md"), "Judge\n");
+    write(
+        root,
+        &format!(".please/rules/reviews/{id}/prompt.md"),
+        "Judge\n",
+    );
 }
 fn files(set: &change_set::ChangeSet) -> Vec<(&str, State)> {
     set.files
@@ -292,7 +296,7 @@ fn triggered_check(root: &Path, id: &str, point: &str, trigger: Option<&str>, ex
     });
     write(
         root,
-        &format!(".please/checks/{id}/rule.toml"),
+        &format!(".please/rules/checks/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Check'\nrun_at = [{point:?}]\n{extra}[check]\ncommand = 'true'\n{trigger}"
         ),
@@ -326,7 +330,7 @@ fn check_triggers_select_checks_by_staged_files() {
     triggered_check(root.path(), "src", "pre-commit", Some("src/**"), "");
     triggered_check(root.path(), "all", "pre-commit", None, "");
     support::assert_rule_contract(
-        &fs::read_to_string(root.path().join(".please/checks/src/rule.toml")).unwrap(),
+        &fs::read_to_string(root.path().join(".please/rules/checks/src/rule.toml")).unwrap(),
     );
     write(root.path(), "src/a.rs", "fn a() {}\n");
     write(root.path(), "docs/a.md", "# A\n");

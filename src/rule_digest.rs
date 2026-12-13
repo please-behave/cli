@@ -187,14 +187,10 @@ pub fn from_directory(
 ) -> Result<Option<String>> {
     config::relative(directory)?;
     let definition_path = directory.join("rule.toml");
-    let layout = if matches!(source, RuleSource::Local)
-        && discovery::Layout::Catalog.local_rule(directory)
-    {
-        discovery::Layout::Catalog
-    } else {
-        discovery::Layout::Legacy
-    };
-    let rule: RuleDefinition = discovery::document(root, &definition_path, layout)?;
+    if matches!(source, RuleSource::Local) {
+        discovery::reject_old_layout_path(directory)?;
+    }
+    let rule: RuleDefinition = discovery::document(root, &definition_path)?;
     let Some(version) = discovery::rule_version(&rule, &definition_path)? else {
         return Ok(None);
     };

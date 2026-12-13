@@ -12,11 +12,7 @@ use std::{
 };
 use tempfile::TempDir;
 
-fn write(root: &Path, path: &str, text: &str) {
-    let path = root.join(path);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
-}
+use support::write;
 fn git(root: &Path, args: &[&str]) -> String {
     let out = support::command("git")
         .current_dir(root)
@@ -56,24 +52,24 @@ fn project() -> TempDir {
 fn check(root: &Path, id: &str, attributes: &str, implementation: &str, script: &str) {
     write(
         root,
-        &format!(".please/checks/{id}/rule.toml"),
+        &format!(".please/rules/checks/{id}/rule.toml"),
         &format!(
             "id = {id:?}\ndescription = 'Test check'\n{attributes}\n[check]\n{implementation}\n"
         ),
     );
-    write(root, &format!(".please/checks/{id}/index.sh"), script);
+    write(root, &format!(".please/rules/checks/{id}/index.sh"), script);
 }
 fn review(root: &Path, attributes: &str) {
     write(
         root,
-        ".please/reviews/design/rule.toml",
+        ".please/rules/reviews/design/rule.toml",
         &format!(
             "id = 'design'\ndescription = 'Review design'\n{attributes}\n[review]\nprompt = 'prompt.md'\n"
         ),
     );
     write(
         root,
-        ".please/reviews/design/prompt.md",
+        ".please/rules/reviews/design/prompt.md",
         "Inspect documented expectations.\n",
     );
 }
@@ -119,7 +115,7 @@ fn fixed_discovery_and_defaults() {
     // Supporting data and unrelated TOML documents are never parsed as governance.
     write(
         d.path(),
-        ".please/checks/readme/gitleaks.toml",
+        ".please/rules/checks/readme/gitleaks.toml",
         "arbitrary data, not TOML",
     );
     write(d.path(), ".please/arbitrary/invalid.toml", "not TOML");
@@ -132,7 +128,7 @@ fn fixed_discovery_and_defaults() {
     assert!(plan.scheduled[0].blocking);
     write(
         d.path(),
-        ".please/checks/readme/gitleaks.toml",
+        ".please/rules/checks/readme/gitleaks.toml",
         "changed bundled data",
     );
     let changed = config::load(d.path()).unwrap();
@@ -189,7 +185,7 @@ fn strict_configuration_and_implementation_validation() {
 #[test]
 fn definitions_are_required_but_disabled_implementations_may_be_missing() {
     let d = project();
-    fs::create_dir_all(d.path().join(".please/checks/readme")).unwrap();
+    fs::create_dir_all(d.path().join(".please/rules/checks/readme")).unwrap();
     assert!(error(d.path()).contains("rule.toml"));
     check(
         d.path(),
@@ -199,11 +195,11 @@ fn definitions_are_required_but_disabled_implementations_may_be_missing() {
         "exit 0",
     );
     assert!(config::load(d.path()).is_ok());
-    fs::remove_dir_all(d.path().join(".please/checks")).unwrap();
-    fs::create_dir_all(d.path().join(".please/reviews/design")).unwrap();
+    fs::remove_dir_all(d.path().join(".please/rules/checks")).unwrap();
+    fs::create_dir_all(d.path().join(".please/rules/reviews/design")).unwrap();
     assert!(error(d.path()).contains("rule.toml"));
     review(d.path(), "enabled = false");
-    fs::remove_file(d.path().join(".please/reviews/design/prompt.md")).unwrap();
+    fs::remove_file(d.path().join(".please/rules/reviews/design/prompt.md")).unwrap();
     assert!(config::load(d.path()).is_ok());
 }
 
@@ -223,7 +219,7 @@ fn resource_filenames_are_confined() {
     ] {
         let d = project();
         review(d.path(), "run_at = ['check']");
-        let path = d.path().join(".please/reviews/design/rule.toml");
+        let path = d.path().join(".please/rules/reviews/design/rule.toml");
         fs::write(
             &path,
             fs::read_to_string(&path)
@@ -237,7 +233,7 @@ fn resource_filenames_are_confined() {
     review(d.path(), "run_at = ['check']");
     write(
         d.path(),
-        ".please/reviews/design/rule.toml",
+        ".please/rules/reviews/design/rule.toml",
         "id = 'design'\ndescription = 'Review'\nrun_at = ['check']\n[review]\nprompt = 'scripts/prompt.md'\n",
     );
     assert!(config::load(d.path()).is_err());
@@ -257,9 +253,9 @@ fn local_sets_override_union_and_validate_scope() {
     for (set, at) in [("repository", "check"), ("software", "release")] {
         write(
             d.path(),
-            &format!(".please/rule-sets/{set}.toml"),
+            &format!(".please/rulesets/{set}/ruleset.toml"),
             &format!(
-                "id = {set:?}\ndescription = 'Reusable rules'\nrules = ['readme']\nrun_at = [{at:?}]"
+                "id = {set:?}\ndescription = 'Reusable rules'\nrules = ['.please/rules/checks/readme']\nrun_at = [{at:?}]"
             ),
         );
     }
@@ -287,7 +283,7 @@ fn local_sets_override_union_and_validate_scope() {
             .scheduled
             .is_empty()
     );
-    let path = ".please/rule-sets/repository.toml";
+    let path = ".please/rulesets/repository/ruleset.toml";
     let original = fs::read_to_string(d.path().join(path)).unwrap();
     for attribute in [
         "enabled = true",
@@ -299,9 +295,17 @@ fn local_sets_override_union_and_validate_scope() {
         write(d.path(), path, &format!("{original}\n{attribute}"));
         assert!(config::load(d.path()).is_err(), "accepted {attribute}");
     }
-    write(d.path(), path, &original.replace("'readme'", "'missing'"));
+    write(
+        d.path(),
+        path,
+        &original.replace("'.please/rules/checks/readme'", "'missing'"),
+    );
     assert!(config::load(d.path()).is_err());
-    write(d.path(), path, &original.replace("'readme'", "'software'"));
+    write(
+        d.path(),
+        path,
+        &original.replace("'.please/rules/checks/readme'", "'software'"),
+    );
     assert!(config::load(d.path()).is_err());
 }
 
@@ -318,8 +322,8 @@ fn duplicate_ids_and_exactly_one_implementation() {
     );
     review(d.path(), "run_at = ['check']");
     assert!(error(d.path()).contains("duplicate"));
-    fs::remove_dir_all(d.path().join(".please/reviews")).unwrap();
-    let path = ".please/checks/design/rule.toml";
+    fs::remove_dir_all(d.path().join(".please/rules/reviews")).unwrap();
+    let path = ".please/rules/checks/design/rule.toml";
     let original = fs::read_to_string(d.path().join(path)).unwrap();
     write(
         d.path(),
@@ -342,10 +346,14 @@ fn direct_and_interpreter_execution_keep_consumer_and_resources() {
             &format!("command = '{interpreter}@rule/index.sh @rule/data.txt'"),
             "#!/bin/sh\ntest -s README.md || exit 1\ncat \"$1\"\n",
         );
-        write(d.path(), ".please/checks/readme/data.txt", "bundled data\n");
+        write(
+            d.path(),
+            ".please/rules/checks/readme/data.txt",
+            "bundled data\n",
+        );
         if interpreter.is_empty() {
             fs::set_permissions(
-                d.path().join(".please/checks/readme/index.sh"),
+                d.path().join(".please/rules/checks/readme/index.sh"),
                 fs::Permissions::from_mode(0o755),
             )
             .unwrap();
@@ -479,15 +487,15 @@ fn checks_reject_a_blocking_property() {
 fn all_designated_paths_reject_symlinks() {
     use std::os::unix::fs::symlink;
     for relative in [
-        "checks/readme/index.sh",
-        "checks/readme/rule.toml",
-        "checks/readme",
-        "checks",
+        "rules/checks/readme/index.sh",
+        "rules/checks/readme/rule.toml",
+        "rules/checks/readme",
+        "rules/checks",
         "config.toml",
-        "reviews/design/prompt.md",
-        "reviews/design/rule.toml",
-        "reviews/design",
-        "reviews",
+        "rules/reviews/design/prompt.md",
+        "rules/reviews/design/rule.toml",
+        "rules/reviews/design",
+        "rules/reviews",
     ] {
         let d = project();
         check(
@@ -502,7 +510,7 @@ fn all_designated_paths_reject_symlinks() {
         let outside = d.path().join("outside");
         fs::rename(&source, &outside).unwrap();
         symlink(&outside, &source).unwrap();
-        if relative == "checks/readme/index.sh" {
+        if relative == "rules/checks/readme/index.sh" {
             let p = config::load(d.path()).unwrap();
             assert_eq!(
                 please::checks::execute(&p, &p.checks[0]).status,
@@ -732,7 +740,7 @@ fn checks_only_reports_selected_reviews_as_not_run() {
         let d = project();
         review(d.path(), "run_at = ['pre-push']\nblocking = true");
         if trigger {
-            let path = d.path().join(".please/reviews/design/rule.toml");
+            let path = d.path().join(".please/rules/reviews/design/rule.toml");
             let text = fs::read_to_string(&path).unwrap();
             fs::write(
                 &path,
@@ -770,7 +778,7 @@ fn prepared_input_is_shared_without_rereading_resources() {
     // @verifies REQ-0180: prepared review input survives removal of the original context and prompt files.
     let d = project();
     review(d.path(), "run_at = ['pre-push']");
-    let path = d.path().join(".please/reviews/design/rule.toml");
+    let path = d.path().join(".please/rules/reviews/design/rule.toml");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
         &path,
@@ -783,7 +791,7 @@ fn prepared_input_is_shared_without_rereading_resources() {
     assert!(input.excerpts[0].text.contains("My_App"));
     // Rendering the prepared request performs no filesystem reread.
     fs::remove_file(d.path().join("README.md")).unwrap();
-    fs::remove_file(d.path().join(".please/reviews/design/prompt.md")).unwrap();
+    fs::remove_file(d.path().join(".please/rules/reviews/design/prompt.md")).unwrap();
     assert!(input.excerpts[0].text.contains("My_App"));
     assert_eq!(p.reviews[0].text, "Inspect documented expectations.\n");
     let rendered = please::adapter::prompt(&Request {
@@ -848,11 +856,11 @@ fn local_rules_share_entrypoints_with_independent_results() {
                 ),
                 "exit 2",
             );
-            write(d.path(), &format!(".please/checks/{id}/resource"), id);
+            write(d.path(), &format!(".please/rules/checks/{id}/resource"), id);
             // A rule-relative decoy must never override a source-relative path.
             write(
                 d.path(),
-                &format!(".please/checks/{id}/scripts/shared.sh"),
+                &format!(".please/rules/checks/{id}/scripts/shared.sh"),
                 "exit 2",
             );
         }
@@ -869,7 +877,7 @@ fn local_rules_share_entrypoints_with_independent_results() {
             );
             write(
                 d.path(),
-                &format!(".please/checks/{id}/scripts/missing.sh"),
+                &format!(".please/rules/checks/{id}/scripts/missing.sh"),
                 "exit 0",
             );
         }
@@ -913,7 +921,11 @@ fn local_rules_share_entrypoints_with_independent_results() {
 fn shared_commands_reject_symlinks_at_execution() {
     // @verifies REQ-0019: references through symbolic links are rejected before each execution.
     use std::os::unix::fs::symlink;
-    for target in ["scripts/shared.sh", "scripts", ".please/checks/readme"] {
+    for target in [
+        "scripts/shared.sh",
+        "scripts",
+        ".please/rules/checks/readme",
+    ] {
         let d = project();
         let outside = tempfile::tempdir().unwrap();
         check(
@@ -929,7 +941,7 @@ fn shared_commands_reject_symlinks_at_execution() {
         let moved = outside.path().join("replacement");
         fs::rename(&original, &moved).unwrap();
         symlink(&moved, &original).unwrap();
-        if target == ".please/checks/readme" {
+        if target == ".please/rules/checks/readme" {
             assert!(config::load(d.path()).is_err());
         } else {
             let reloaded = config::load(d.path()).unwrap();
@@ -1097,7 +1109,7 @@ fn string_commands_reject_invalid_syntax() {
         );
         let message = error(d.path());
         assert!(
-            message.contains(".please/checks/invalid/rule.toml"),
+            message.contains(".please/rules/checks/invalid/rule.toml"),
             "{command:?}: {message}"
         );
         assert!(message.contains("command"), "{command:?}: {message}");
@@ -1132,7 +1144,7 @@ fn invalid_references_explain_supported_tokens_and_literal_escape() {
             );
             let message = error(d.path());
             for expected in [
-                ".please/checks/invalid/rule.toml",
+                ".please/rules/checks/invalid/rule.toml",
                 diagnostic,
                 "@context",
                 "@param/<name>",
@@ -1218,7 +1230,11 @@ fn command_representations_execute_equivalently() {
                 &implementation,
                 "exit 2",
             );
-            write(d.path(), ".please/checks/equivalent/resource", "bundled");
+            write(
+                d.path(),
+                ".please/rules/checks/equivalent/resource",
+                "bundled",
+            );
             let p = config::load(d.path()).unwrap();
             let result = please::checks::execute(&p, &p.checks[0]);
             assert_eq!(
@@ -1332,7 +1348,7 @@ fn commands_preserve_literal_arguments_and_rule_context() {
             &format!("command = {command}"),
             "exit 2",
         );
-        write(d.path(), ".please/checks/native/resource", "bundled");
+        write(d.path(), ".please/rules/checks/native/resource", "bundled");
         let p = config::load(d.path()).unwrap();
         let plan = planner::build(&p, Some("check"), false).unwrap().plan;
         assert_eq!(plan.scheduled.len(), 1);
@@ -1453,7 +1469,7 @@ fn references_may_name_directories() {
     // @verifies REQ-0013: reference tokens may point to directories.
     let d = project();
     write(d.path(), "scripts/inner.sh", "exit 0");
-    write(d.path(), ".please/checks/dirs/data/file", "data");
+    write(d.path(), ".please/rules/checks/dirs/data/file", "data");
     check(
         d.path(),
         "dirs",
@@ -1509,10 +1525,10 @@ fn local_path_references_execute_with_consumer_working_directory() {
     let d = project();
     let script = "#!/bin/sh\ntest -s README.md || exit 2\nprintf '<%s>\\n' \"$PWD\" \"$@\"\n";
     write(d.path(), "scripts/shared tool.sh", script);
-    write(d.path(), ".please/checks/paths/rule tool.sh", script);
+    write(d.path(), ".please/rules/checks/paths/rule tool.sh", script);
     for relative in [
         "scripts/shared tool.sh",
-        ".please/checks/paths/rule tool.sh",
+        ".please/rules/checks/paths/rule tool.sh",
     ] {
         fs::set_permissions(d.path().join(relative), fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -1540,7 +1556,8 @@ fn local_path_references_execute_with_consumer_working_directory() {
             format!(
                 "<{}>\n<{}>\n<{}>\n<{}>\n<@literal>\n",
                 root.display(),
-                root.join(".please/checks/paths/rule tool.sh").display(),
+                root.join(".please/rules/checks/paths/rule tool.sh")
+                    .display(),
                 root.join("README.md").display(),
                 root.join("scripts/shared tool.sh").display()
             )
@@ -1562,15 +1579,15 @@ fn reference_overrides_drive_check_review_plans_and_saved_reports() {
     review(d.path(), "run_at = ['pre-commit']");
     write(
         d.path(),
-        ".please/rule-sets/quality.toml",
+        ".please/rulesets/quality/ruleset.toml",
         r#"
 id = "quality"
 description = "Reference assignments"
 run_at = ["pre-push"]
 rules = [
-    { id = "readme", run_at = ["check", "release"] },
-    { id = "design", run_at = ["check", "release"] },
-    "inherited",
+    { id = ".please/rules/checks/readme", run_at = ["check", "release"] },
+    { id = ".please/rules/reviews/design", run_at = ["check", "release"] },
+    ".please/rules/checks/inherited",
 ]
 "#,
     );
@@ -1654,11 +1671,18 @@ fn rule_set_ids_are_unique_independently_of_rule_ids() {
         "command = '@rule/index.sh'",
         "exit 0",
     );
-    let definition =
-        "id = 'shared'\ndescription = 'Shared set'\nrules = ['shared']\nrun_at = ['check']\n";
-    write(root.path(), ".please/rule-sets/first.toml", definition);
+    let definition = "id = 'shared'\ndescription = 'Shared set'\nrules = ['.please/rules/checks/shared']\nrun_at = ['check']\n";
+    write(
+        root.path(),
+        ".please/rulesets/first/ruleset.toml",
+        definition,
+    );
     assert!(config::load(root.path()).is_ok());
-    write(root.path(), ".please/rule-sets/second.toml", definition);
+    write(
+        root.path(),
+        ".please/rulesets/second/ruleset.toml",
+        definition,
+    );
     assert!(error(root.path()).contains("duplicate"));
 }
 
@@ -1684,12 +1708,11 @@ fn local_rule_set_name_is_display_only() {
     );
     write(
         root.path(),
-        ".please/checks/shared/rule.yaml",
+        ".please/rules/checks/shared/rule.yaml",
         "purpose: 'Fixture'\n",
     );
-    let path = ".please/rule-sets/shared.toml";
-    let definition =
-        "id = 'shared'\ndescription = 'Shared set'\nrules = ['shared']\nrun_at = ['check']\n";
+    let path = ".please/rulesets/shared/ruleset.toml";
+    let definition = "id = 'shared'\ndescription = 'Shared set'\nrules = ['.please/rules/checks/shared']\nrun_at = ['check']\n";
     let load = |fields: &str, expected_name: Option<&str>, expected_version: Option<&str>| {
         write(root.path(), path, &format!("{definition}{fields}"));
         let project = config::load(root.path()).unwrap();
@@ -1718,7 +1741,7 @@ fn local_rule_set_name_is_display_only() {
     };
     write(
         root.path(),
-        ".please/rule-sets/ruleset.yaml",
+        ".please/rulesets/shared/ruleset.yaml",
         "purpose: Fixture\n",
     );
     let unnamed = load("", None, None);
@@ -1765,8 +1788,8 @@ fn local_rule_and_set_versions_survive_plan_and_report() {
     );
     write(
         root.path(),
-        ".please/rule-sets/versioned.toml",
-        "id = 'versioned'\nversion = '2.3.4'\ndescription = 'Fixture'\nrun_at = ['check']\nrules = ['versioned']\n",
+        ".please/rulesets/versioned/ruleset.toml",
+        "id = 'versioned'\nversion = '2.3.4'\ndescription = 'Fixture'\nrun_at = ['check']\nrules = ['.please/rules/checks/versioned']\n",
     );
     let project = config::load(root.path()).unwrap();
     let plan = planner::build(&project, Some("check"), false).unwrap().plan;
@@ -1824,7 +1847,7 @@ fn local_rule_and_set_versions_survive_plan_and_report() {
 // @verifies REQ-0359: a set label uses the same text validation as a rule label.
 fn invalid_local_rule_set_names_report_the_definition_path() {
     let root = project();
-    let path = ".please/rule-sets/shared.toml";
+    let path = ".please/rulesets/shared/ruleset.toml";
     let definition = "id = 'shared'\ndescription = 'Shared set'\nrules = []\nrun_at = ['check']\n";
     for name in [
         "''",
@@ -1848,17 +1871,6 @@ fn format_two_loads_rule_set_members_by_directory() {
     // @verifies REQ-0192, REQ-0283
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet"]);
-    support::init_legacy_fixture(root.path());
-    let legacy = root.path().join(".please/config.toml");
-    let text = fs::read_to_string(&legacy).unwrap();
-    fs::write(
-        &legacy,
-        format!("kind = 'please-behave/project'\nformat = 1\n{text}"),
-    )
-    .unwrap();
-    assert_eq!(config::load(root.path()).unwrap().checks.len(), 2);
-
-    fs::remove_dir_all(root.path().join(".please")).unwrap();
     please::init::init(root.path()).unwrap();
     let set = ".please/rulesets/quality/ruleset.toml";
     let definition = "kind = 'please-behave/rule-set'\nformat = 2\nid = 'quality'\ndescription = 'Quality checks'\nrun_at = ['check']\nrules = ['.please/rules/checks/always-ok', { id = './.please/rules/checks/always-ok', run_at = ['pre-push'] }]\n";
@@ -1883,29 +1895,24 @@ fn format_two_loads_rule_set_members_by_directory() {
 }
 
 #[test]
-fn mixing_configuration_layouts_identifies_the_incompatible_path() {
+fn rejects_old_layout_with_migration_hint() {
     // @verifies REQ-0283, REQ-0284
-    for (format, path) in [
-        (1, ".please/rules"),
-        (1, ".please/rulesets"),
-        (1, ".please/adapters/example/adapter.toml"),
-        (2, ".please/checks"),
-        (2, ".please/reviews"),
-        (2, ".please/rule-sets"),
-        (2, ".please/adapter.toml"),
-        (2, ".please/adapters/example.toml"),
+    for path in [
+        ".please/checks",
+        ".please/reviews",
+        ".please/rule-sets",
+        ".please/adapter.toml",
+        ".please/adapters/example.toml",
     ] {
         let root = tempfile::tempdir().unwrap();
         git(root.path(), &["init", "--quiet"]);
-        write(
-            root.path(),
-            ".please/config.toml",
-            &format!("kind = 'please-behave/project'\nformat = {format}\nproject = 'Example'\n"),
-        );
+        support::init_fixture(root.path());
         write(root.path(), path, "");
         let error = error(root.path());
-        assert!(error.contains("mixed configuration layouts"), "{error}");
-        assert!(error.contains(path), "{error}");
+        assert!(
+            error.contains(path) && error.contains("#migrate-from-format-1"),
+            "{error}"
+        );
     }
 }
 
@@ -1931,7 +1938,7 @@ fn format_two_reports_invalid_headers_at_the_document() {
         let full = root.path().join(path);
         let original = fs::read_to_string(&full).ok();
         for (header, expected) in [
-            ("format = 2\n".to_owned(), "expected kind"),
+            ("format = 2\n".to_owned(), "missing kind"),
             (
                 "kind = 'please-behave/adapter'\nformat = 2\n".to_owned(),
                 "expected kind",
@@ -1949,14 +1956,17 @@ fn format_two_reports_invalid_headers_at_the_document() {
             let error = error(root.path());
             assert!(error.contains(path) && error.contains(expected), "{error}");
         }
-        if kind != "project" {
-            write(
-                root.path(),
-                path,
-                &format!("kind = 'please-behave/{kind}'\n{definition}"),
-            );
+        for header in [
+            String::new(),
+            format!("kind = 'please-behave/{kind}'\n"),
+            format!("kind = 'please-behave/{kind}'\nformat = 1\n"),
+        ] {
+            fs::write(&full, format!("{header}{definition}")).unwrap();
             let error = error(root.path());
-            assert!(error.contains(path) && error.contains("format"), "{error}");
+            assert!(
+                error.contains(path) && error.contains("#migrate-from-format-1"),
+                "{error}"
+            );
         }
         if let Some(original) = original {
             fs::write(full, original).unwrap();
