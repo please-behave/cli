@@ -4,8 +4,6 @@ repository:
 linked:
   - alias: action
     source: github:please-behave/action
-  - alias: catalog
-    source: github:christianpflugradt/repository-catalog
   - alias: docs
     source: github:please-behave/docs
   - alias: gateway

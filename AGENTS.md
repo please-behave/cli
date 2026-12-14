@@ -2,9 +2,7 @@
 
 ## Why and changes
 
-- `why/` is the source of truth for product behavior, responsibilities and decisions. Consult the central Why repository (https://github.com/please-behave/why) for purpose, principles and direction.
-- Define the contract and acceptance criteria before changing behavior. If Why artifacts conflict or code differs from them, investigate before proceeding. Ask the owner whether to correct the Why or track the required implementation in an issue; never silently redefine behavior.
-- Every change includes a targeted consistency review of affected Why artifacts, code, tests, configuration and user documentation. Changes to user documentation or examples belong to the documentation repository.
+- Consult the central Why repository (https://github.com/please-behave/why) for purpose, principles and direction.
 - README stays a concise entry point; the user documentation and examples live in the documentation repository (https://github.com/please-behave/docs), explain usage and never override the Why. Follow DEC-0026 for format versioning.
 
 ## Repository governor
@@ -19,9 +17,5 @@ Using newly developed syntax or behavior in repository governance requires two s
 
 ## Validation and hygiene
 
-- Use `--fail-fast` only for targeted diagnosis. Hooks, CI and release validation collect complete results; skipped or cancelled checks do not establish success.
 - Keep `Cargo.lock` current. Keep product tests in `tests/*.rs` and tooling tests beside their scripts. Rust tests launch processes through `support::command` to isolate the harness environment and must not change developer or global Git configuration.
-- Releases run on the shared machinery of repository-catalog ([releases](https://github.com/christianpflugradt/repository-catalog/blob/main/docs/releases.md), [release action](https://github.com/christianpflugradt/repository-catalog/blob/main/actions/release/README.md)). A failed release can leave a tag or a partial upload: inspect the workflow log and remote state before retrying, rerun the entire Release workflow instead of single jobs and never delete release tags.
 - `pyrightconfig.json` is strict JSON and cannot carry comments, so the reasons for its three disabled checks live here: `reportAny` and `reportExplicitAny` because JSON, TOML and modules loaded by path are untyped by nature and annotating them only adds casts; `reportUnusedCallResult` because results such as the byte count of `write_text` or the output of a smoke step are irrelevant to the caller.
-- Name local rule directories and IDs descriptively, without numeric prefixes. Rules use string commands, and Python scripts run as `python3 <path>` relative to the repository root.
-- Keep license metadata consistent with `LICENSE`. Never commit machine-specific paths, local reports or developer-specific configuration. Use generic placeholders in public examples.

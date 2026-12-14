@@ -4,11 +4,6 @@
 .please/reports/*
 !.please/reports/.gitignore
 
-# Local codebase-memory MCP setup and graph data
-/.codex/config.toml
-/.codebase-memory/
-/.codebase-memory-local/
-
 # Local generated Git hook wrappers
 /custom-hooks/
 
