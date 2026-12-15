@@ -18,6 +18,16 @@ The required `assignments` list may be empty. Every entry names a
 string or a TOML local date. Dates in an assignment must be unique, and the
 minimum versions must stay the same or increase in date order.
 
+The optional `waivers` list declares exceptions (why:DEC-0046). Every entry
+requires a normalized `repository` identity, a `rule_set` by `source`, `path`
+and `id`, a `reason` of 1 to 1,024 characters and an `expires` date in the form
+of a stage date, which can also be a TOML local date. A document waives a
+repository and Rule Set at most once. A waiver can name a Rule Set that no
+assignment of its own document requires, because it applies to the
+requirements of every policy the owner binds. An absent and an empty list
+declare no waivers. The field is a compatible extension of format 2
+(DEC-0026).
+
 The CLI validates the document and the default bounds from the
 [ledger registration contract](https://github.com/please-behave/ledger/blob/main/why/contracts/ingest/policy-registration.md).
 [Registration](../release-facts/registration.md#governance-policies) uses the

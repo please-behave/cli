@@ -3,8 +3,8 @@ name: Policy Documents Follow The Ledger Contract
 area: configuration
 description: >-
   Both register modes must validate each policy.toml according to the ledger's
-  policy document schema, semantic checks and default document bounds. They
-  must accept a TOML local date as the corresponding calendar-date string
+  policy document schema, semantic checks and default document bounds, including the optional waivers, their uniqueness
+  and their limit. They must accept a TOML local date as the corresponding calendar-date string
   and identify an invalid document by its path before sending any batch.
 rationale: >-
   Authors can validate the same policy material locally that the ledger accepts.

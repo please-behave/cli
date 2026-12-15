@@ -19,6 +19,7 @@ const MAX_CLASSES: usize = 100;
 const MAX_ASSIGNMENTS: usize = 100;
 const MAX_STAGES: usize = 256;
 const MAX_REPOSITORIES: usize = 256;
+const MAX_WAIVERS: usize = 256;
 
 static SCHEMA: LazyLock<Result<Validator>> = LazyLock::new(|| {
     let schema = serde_json::from_str(include_str!(
@@ -51,6 +52,8 @@ struct Body {
     version: String,
     classes: BTreeMap<String, Class>,
     assignments: Vec<Assignment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    waivers: Vec<Waiver>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -73,6 +76,14 @@ struct RuleSet {
     source: String,
     path: String,
     id: String,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct Waiver {
+    repository: String,
+    rule_set: RuleSet,
+    reason: String,
+    expires: String,
 }
 
 #[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -219,27 +230,30 @@ fn parse(text: &str) -> Result<Value> {
         matches!(document.get("format"), Some(toml::Value::Integer(2))),
         "format must be the integer 2"
     );
-    if let Some(assignments) = document
-        .get_mut("assignments")
-        .and_then(toml::Value::as_array_mut)
-    {
-        for assignment in assignments {
-            if let Some(stages) = assignment
-                .get_mut("stages")
-                .and_then(toml::Value::as_array_mut)
-            {
+    for (list, field) in [("assignments", "stages"), ("waivers", "")] {
+        let Some(entries) = document.get_mut(list).and_then(toml::Value::as_array_mut) else {
+            continue;
+        };
+        for entry in entries {
+            if field.is_empty() {
+                local_date_to_string(entry, "expires");
+            } else if let Some(stages) = entry.get_mut(field).and_then(toml::Value::as_array_mut) {
                 for stage in stages {
-                    if let Some(date) = stage.get_mut("date")
-                        && let Some(local) = date.as_datetime()
-                        && let (Some(value), None, None) = (local.date, local.time, local.offset)
-                    {
-                        *date = toml::Value::String(value.to_string());
-                    }
+                    local_date_to_string(stage, "date");
                 }
             }
         }
     }
     Ok(serde_json::to_value(document)?)
+}
+
+fn local_date_to_string(table: &mut toml::Value, key: &str) {
+    if let Some(date) = table.get_mut(key)
+        && let Some(local) = date.as_datetime()
+        && let (Some(value), None, None) = (local.date, local.time, local.offset)
+    {
+        *date = toml::Value::String(value.to_string());
+    }
 }
 
 fn validated_body(document: &Value) -> Result<Body> {
@@ -274,7 +288,8 @@ impl Body {
                     .iter()
                     .map(|item| item.stages.len())
                     .sum::<usize>()
-                    <= MAX_STAGES,
+                    <= MAX_STAGES
+                && self.waivers.len() <= MAX_WAIVERS,
             "policy exceeds the document bounds"
         );
         if let Some(version) = self.version.strip_suffix(".0")
@@ -304,7 +319,26 @@ impl Body {
             assignment.canonicalize(&self.classes)?;
         }
         self.assignments.sort_unstable();
+        self.canonicalize_waivers()?;
         rule_digest::digest(serde_json::to_value(self)?)
+    }
+}
+
+impl Body {
+    fn canonicalize_waivers(&mut self) -> Result<()> {
+        for waiver in &mut self.waivers {
+            validate_policy_source(&waiver.repository)?;
+            validate_policy_source(&waiver.rule_set.source)?;
+            waiver.rule_set.path = rule_digest::normalize_line_endings(&waiver.rule_set.path);
+        }
+        self.waivers.sort_unstable();
+        ensure!(
+            self.waivers.windows(2).all(|pair| {
+                (&pair[0].repository, &pair[0].rule_set) != (&pair[1].repository, &pair[1].rule_set)
+            }),
+            "policy waives a repository and Rule Set more than once"
+        );
+        Ok(())
     }
 }
 

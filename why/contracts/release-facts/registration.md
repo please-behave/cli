@@ -120,7 +120,7 @@ apply as for rules and Rule Sets.
 The command sends one nonempty policy batch in repository-relative path order
 after the rule, Rule Set and deployment target batches. Each entry supplies
 the source, directory (`.` at the repository root), commit, declared version
-and complete parsed document. The
+and complete parsed document, including its waivers. The
 [gateway contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/policy-registration.md)
 defines the request and derives the branch from the verified GitHub OIDC token.
 

@@ -840,6 +840,20 @@ fn registration_digest(root: &Path, directory: &str) -> String {
     .unwrap()
 }
 
+const STAGED_POLICY: &str = r#"kind = "please-behave/policy"
+format = 2
+version = "2.8"
+[classes.everyone]
+type = "all"
+[[assignments]]
+rule_set = { source = "github.com/example/standards", path = "sets/lint", id = "lint" }
+classes = ["everyone"]
+stages = [
+    { date = 2026-03-01, minimum_version = "1.10" },
+    { date = "2026-02-28", minimum_version = "1.9" },
+]
+"#;
+
 fn policy_repository() -> TempDir {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "--quiet"]);
@@ -865,7 +879,14 @@ fn registers_only_policy_documents_without_project_configuration() {
     let mut expected = Vec::new();
     let mut outcomes = Vec::new();
     for (index, vector) in vectors.iter().enumerate() {
-        let directory = ["aaa", "governance/nested/1", "governance/nested/2", "."][index];
+        let directory = [
+            "aaa",
+            "governance/nested/1",
+            "governance/nested/2",
+            "governance/nested/3",
+            "governance/nested/4",
+            ".",
+        ][index];
         let mut toml = toml::to_string(&vector["input"]).unwrap();
         if index == 0 {
             toml = toml.replace("date = \"2027-01-01\"", "date = 2027-01-01");
@@ -911,47 +932,34 @@ fn registers_only_policy_documents_without_project_configuration() {
 }
 
 #[test]
-// @verifies REQ-0378, REQ-0379: dry-run checks schema, local dates, class references, stage order and committed inputs without delivery.
+// @verifies REQ-0378, REQ-0379: dry-run checks schema, local dates, waivers, class references, stage order and committed inputs without delivery.
 fn policy_dry_run_validates_the_committed_document() {
     let root = policy_repository();
     let project = root.path();
     let path = "governance/policy.toml";
     fs::create_dir(project.join("governance")).unwrap();
     let dry_run = || cli(project, &["register", "--dry-run"], None);
-    let staged_policy = r#"kind = "please-behave/policy"
-format = 2
-version = "2.8"
-[classes.everyone]
-type = "all"
-[[assignments]]
-rule_set = { source = "github.com/example/standards", path = "sets/lint", id = "lint" }
-classes = ["everyone"]
-stages = [
-    { date = 2026-03-01, minimum_version = "1.10" },
-    { date = "2026-02-28", minimum_version = "1.9" },
-]
-"#;
     for (document, reason) in [
         (POLICY.replace("format = 2", "format = 2.0"), "format"),
         (POLICY.replace("assignments = []", "unknown = []"), "field"),
         (
-            staged_policy.replace("\"2026-02-28\"", "\"2026-02-29\""),
+            STAGED_POLICY.replace("\"2026-02-28\"", "\"2026-02-29\""),
             "field",
         ),
         (
-            staged_policy.replace("\"everyone\"", "\"missing\""),
+            STAGED_POLICY.replace("\"everyone\"", "\"missing\""),
             "undeclared class",
         ),
         (
-            staged_policy.replace("\"1.9\"", "\"1.11\""),
+            STAGED_POLICY.replace("\"1.9\"", "\"1.11\""),
             "must not decrease",
         ),
         (
-            staged_policy.replace("\"2026-02-28\"", "\"2026-03-01\""),
+            STAGED_POLICY.replace("\"2026-02-28\"", "\"2026-03-01\""),
             "must be unique",
         ),
         (
-            staged_policy.replace("github.com/example", "github.com:443/example"),
+            STAGED_POLICY.replace("github.com/example", "github.com:443/example"),
             "normalized Git",
         ),
     ] {
@@ -961,9 +969,11 @@ stages = [
         assert_output(&output, 2, path);
         assert_output(&output, 2, reason);
     }
-    fs::write(project.join(path), staged_policy).unwrap();
+    fs::write(project.join(path), STAGED_POLICY).unwrap();
     support::commit_all(project);
     assert_output(&dry_run(), 0, "Registration documents validated.");
+    fs::write(project.join(path), STAGED_POLICY).unwrap();
+    support::commit_all(project);
     fs::write(project.join(path), POLICY).unwrap();
     assert_output(
         &dry_run(),
@@ -971,12 +981,118 @@ stages = [
         "governance/policy.toml differs from the current commit",
     );
     git(project, &["add", path]);
-    fs::write(project.join(path), staged_policy).unwrap();
+    fs::write(project.join(path), STAGED_POLICY).unwrap();
     assert_output(
         &dry_run(),
         2,
         "governance/policy.toml differs from the current commit",
     );
+}
+
+#[test]
+// @verifies REQ-0378: dry-run validates waiver fields, bounds, uniqueness and accepts waivers without an assignment.
+fn policy_dry_run_validates_waivers() {
+    let root = policy_repository();
+    let project = root.path();
+    let path = "policy.toml";
+    let waiver_entry = |repository: &str, expires: &str| {
+        format!(
+            "[[waivers]]\nrepository = \"{repository}\"\nrule_set = {{ source = \"github.com/example/standards\", path = \"sets/other\", id = \"lint\" }}\nreason = \"r\"\nexpires = \"{expires}\"\n"
+        )
+    };
+    let with_waivers = |waivers: &str| format!("{STAGED_POLICY}{waivers}");
+    let dry_run = || cli(project, &["register", "--dry-run"], None);
+    for (document, reason) in [
+        (
+            with_waivers(
+                &waiver_entry("github.com/example/app", "2026-12-31")
+                    .replace("reason = \"r\"", "reason = \"\""),
+            ),
+            "field",
+        ),
+        (
+            with_waivers(
+                &waiver_entry("github.com/example/app", "2026-12-31").replace(
+                    "reason = \"r\"",
+                    &format!("reason = \"{}\"", "x".repeat(1025)),
+                ),
+            ),
+            "field",
+        ),
+        (
+            with_waivers(&waiver_entry("github.com/example/app", "2026-02-30")),
+            "field",
+        ),
+        (
+            with_waivers(&waiver_entry("github.com/example/app", "not a date")),
+            "field",
+        ),
+        (
+            with_waivers(&waiver_entry("github.com/example/app.git", "2026-12-31")),
+            "field",
+        ),
+        (
+            with_waivers(&waiver_entry("github.com:443/example/app", "2026-12-31")),
+            "normalized Git",
+        ),
+        (
+            with_waivers(
+                &waiver_entry("github.com/example/app", "2026-12-31")
+                    .replace("id = \"lint\"", "id = \"bad id\""),
+            ),
+            "field",
+        ),
+        (
+            with_waivers(
+                &waiver_entry("github.com/example/app", "2026-12-31")
+                    .replace("\nreason", "\nextra = 1\nreason"),
+            ),
+            "field",
+        ),
+        (
+            with_waivers(&format!(
+                "{0}{0}",
+                waiver_entry("github.com/example/app", "2026-12-31")
+            )),
+            "more than once",
+        ),
+        (
+            with_waivers(
+                &(0..257)
+                    .map(|index| {
+                        waiver_entry(&format!("github.com/example/app{index}"), "2026-12-31")
+                    })
+                    .collect::<String>(),
+            ),
+            "document bounds",
+        ),
+    ] {
+        fs::write(project.join(path), document).unwrap();
+        support::commit_all(project);
+        let output = dry_run();
+        assert_output(&output, 2, path);
+        assert_output(&output, 2, reason);
+    }
+    for waivers in [
+        waiver_entry("github.com/example/app", "2026-12-31")
+            .replace("\"2026-12-31\"", "2026-12-31"),
+        format!(
+            "{}{}",
+            waiver_entry("github.com/example/app", "2026-12-31"),
+            waiver_entry("github.com/example/other", "2026-12-31")
+        ),
+    ] {
+        fs::write(project.join(path), with_waivers(&waivers)).unwrap();
+        support::commit_all(project);
+        assert_output(&dry_run(), 0, "Registration documents validated.");
+    }
+    fs::write(
+        project.join(path),
+        POLICY.replace("assignments = []", "assignments = []\nwaivers = []"),
+    )
+    .unwrap();
+    support::commit_all(project);
+    assert_output(&dry_run(), 0, "Registration documents validated.");
 }
 
 #[test]
