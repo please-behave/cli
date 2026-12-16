@@ -174,7 +174,11 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
     let publish = project.config.publish.clone();
     let run_id = hook_context
         .as_ref()
-        .and_then(|_| hook_run_id(root, publish.as_ref(), progress_color));
+        .and_then(|hook| hook_run_id(root, publish.as_ref(), hook.event(), progress_color));
+    let push = hook_context
+        .as_ref()
+        .filter(|hook| hook.event() == "pre-push")
+        .map(|hook| (hook_remote(hook.arguments()), hook.push_input().to_owned()));
     let report = please::verify_project_with_fail_fast(
         project,
         &Configured,
@@ -208,12 +212,36 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
     {
         hook_warning("deliver run attestation", &error, progress_color);
     }
-    Ok(report.overall.exit_code())
+    let code = report.overall.exit_code();
+    // Only a push that verification lets through sends its commits out.
+    if let Some((remote, input)) = push.filter(|_| code == 0) {
+        send_push(
+            root,
+            remote.as_deref(),
+            &input,
+            run_id.as_deref(),
+            progress_color,
+        );
+    }
+    Ok(code)
+}
+
+fn hook_remote(arguments: &[OsString]) -> Option<String> {
+    arguments
+        .first()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+fn send_push(root: &Path, remote: Option<&str>, input: &str, run_id: Option<&str>, color: bool) {
+    if let Err(error) = please::publish::send_push(root, remote, input, run_id) {
+        hook_warning("deliver push record", &error, color);
+    }
 }
 
 fn hook_run_id(
     root: &Path,
     settings: Option<&config::PublishSettings>,
+    event: &str,
     color: bool,
 ) -> Option<String> {
     let run_id = match please::reconciliation::new_run_id() {
@@ -223,7 +251,7 @@ fn hook_run_id(
             return None;
         }
     };
-    if let Err(error) = please::reconciliation::track_run(root, settings, &run_id) {
+    if let Err(error) = please::reconciliation::track_run(root, settings, event, &run_id) {
         hook_warning("store hook run ID", &error, color);
     }
     Some(run_id)
@@ -238,13 +266,35 @@ fn hook_warning(action: &str, error: &anyhow::Error, color: bool) {
     );
 }
 
-fn post_commit(root: &Path, color: bool) -> i32 {
-    let result = please::reconciliation::take_pending(root)
-        .and_then(|run_ids| please::publish::send_commit_link(root, &run_ids));
+/// Reporting hooks never block Git: failures only warn.
+fn link_runs(result: Result<()>, color: bool) -> i32 {
     if let Err(error) = result {
-        hook_warning("deliver commit link", &error, color);
+        hook_warning("link hook runs to commits", &error, color);
     }
     0
+}
+
+fn post_rewrite(root: &Path, kind: &str) -> Result<()> {
+    let input = hook_input()?;
+    please::reconciliation::follow_rewrite(root, kind, &input)
+}
+
+fn pre_push(root: &Path, arguments: &[OsString], color: bool) -> i32 {
+    match hook_input() {
+        Ok(input) => send_push(root, hook_remote(arguments).as_deref(), &input, None, color),
+        Err(error) => hook_warning("deliver push record", &error, color),
+    }
+    0
+}
+
+fn hook_input() -> Result<String> {
+    let mut input = String::new();
+    std::io::Read::read_to_string(
+        &mut std::io::Read::take(std::io::stdin(), 16 * 1024 * 1024),
+        &mut input,
+    )
+    .context("cannot read the hook input")?;
+    Ok(input)
 }
 
 fn status(
@@ -321,7 +371,23 @@ fn execute(cli: Cli) -> Result<i32> {
     match cli.command {
         Words::Init => init(&root, color),
         Words::Sync { yes } => sync(&root, yes, color),
-        Words::PostCommit => Ok(post_commit(&root, terminal::error_color(cli.no_color))),
+        Words::PostCommit => Ok(link_runs(
+            please::reconciliation::assign_commit(&root),
+            terminal::error_color(cli.no_color),
+        )),
+        Words::PostMerge => Ok(link_runs(
+            please::reconciliation::assign_merge(&root),
+            terminal::error_color(cli.no_color),
+        )),
+        Words::PostRewrite { kind } => Ok(link_runs(
+            post_rewrite(&root, &kind),
+            terminal::error_color(cli.no_color),
+        )),
+        Words::PrePush { hook_arguments } => Ok(pre_push(
+            &root,
+            &hook_arguments,
+            terminal::error_color(cli.no_color),
+        )),
         Words::Trust {
             repository,
             remove,

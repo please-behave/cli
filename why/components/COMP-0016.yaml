@@ -5,7 +5,7 @@ purpose: >-
 scope:
   - Selects the newest saved report and checks its eligibility for delivery.
   - Projects the attestation and derives the remote repository identity.
-  - Delivers the link between a commit and the pending Git-hook runs.
+  - Delivers the push record of the outgoing commits and their assigned Git-hook runs.
   - Prepares committed local rule registrations and checks the receipt against their canonical digests.
   - Prepares committed Rule Set registrations from the same member metadata and reports the ledger outcomes.
   - Submits configured deployment targets and validates their registration receipt.
@@ -39,6 +39,7 @@ depends_on:
   - COMP-0006
   - COMP-0008
   - COMP-0011
+  - COMP-0013
   - COMP-0014
 requirements:
   - REQ-0345
@@ -66,3 +67,4 @@ requirements:
   - REQ-0378
   - REQ-0379
   - REQ-0380
+  - REQ-0381

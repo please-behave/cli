@@ -3,10 +3,13 @@ name: Supported Hooks
 area: setup
 description: >-
   Please must manage the pre-commit, commit-msg and pre-push verification
-  hooks and the post-commit reporting hook.
+  hooks and the post-commit, post-merge and post-rewrite reporting hooks, as
+  well as a reporting section in pre-push. Reporting hooks and sections must
+  never block Git: they turn their failures into a warning and exit 0.
 rationale: >-
   Verification can intervene before work is committed or shared. Reporting
-  can associate runs with a commit once the commit exists.
+  can follow runs to the commits that exist after commits, merges and
+  rewrites, and send them out with the push.
 decisions:
   - DEC-0004
-  - why:DEC-0031
+  - why:DEC-0047

@@ -15,12 +15,15 @@ use std::{
 };
 
 pub use crate::config::GIT_EVENTS;
-pub use run_ids::{new_run_id, take_pending, track_run};
+pub use run_ids::{
+    assign_commit, assign_merge, assigned_runs, follow_rewrite, new_run_id, track_run,
+};
 const BEGIN: &str = "# BEGIN PLEASE MANAGED";
 const END: &str = "# END PLEASE MANAGED";
 const HEADER: &str = "#!/bin/sh\n# Please Behave hook wrapper\n";
 const GUARD: &str = "PLEASE_ACTIVE_HOOK";
-const POST_COMMIT: &str = "post-commit";
+/// Reporting hooks that keep commit links locally (why:DEC-0047).
+const LINK_EVENTS: &[&str] = &["post-commit", "post-merge", "post-rewrite"];
 
 #[derive(Debug, Clone)]
 pub struct HookInvocation {
@@ -36,14 +39,17 @@ pub struct HookContext {
     push_input: String,
 }
 impl HookContext {
-    pub(crate) fn event(&self) -> &str {
+    #[must_use]
+    pub fn event(&self) -> &str {
         &self.invocation.event
     }
-    pub(crate) fn arguments(&self) -> &[OsString] {
+    #[must_use]
+    pub fn arguments(&self) -> &[OsString] {
         &self.invocation.arguments
     }
     /// Reference updates Git sends to pre-push on stdin; empty for other events.
-    pub(crate) fn push_input(&self) -> &str {
+    #[must_use]
+    pub fn push_input(&self) -> &str {
         &self.push_input
     }
     pub(crate) fn commit_message_path(&self, root: &Path) -> Result<PathBuf> {
@@ -242,27 +248,51 @@ fn read(path: &Path) -> Result<Option<FileState>> {
     }))
 }
 
-fn block(owner: &str, event: &str) -> String {
-    if event == POST_COMMIT {
-        return format!(
-            "{BEGIN}\n# Please Behave repository: {owner}\nplease post-commit || printf '%s\\n' 'Warning: Please Behave post-commit hook failed' >&2\n{END}\n"
-        );
+fn block(owner: &str, command: &str) -> String {
+    format!("{BEGIN}\n# Please Behave repository: {owner}\n{command}\n{END}\n")
+}
+
+/// The managed command of a hook, if the configuration needs one. Git events are fixed ASCII
+/// names, never shell source. Reporting hooks only warn, so they never block Git.
+fn command(project: &Project, event: &str) -> Option<String> {
+    let warn =
+        |hook: &str| format!("printf '%s\\n' 'Warning: Please Behave {hook} hook failed' >&2");
+    let pending = format!(
+        "test -s \"$(git rev-parse --git-path {})\"",
+        run_ids::PENDING_FILE
+    );
+    if rules_assigned(project, event) {
+        return Some(format!(
+            "please run --at '{event}' --git-hook '{event}' --git-hook-path \"$0\" -- \"$@\" || exit \"$?\""
+        ));
     }
-    // Git events are fixed ASCII names, never shell source.
-    format!(
-        "{BEGIN}\n# Please Behave repository: {owner}\nplease run --at '{event}' --git-hook '{event}' --git-hook-path \"$0\" -- \"$@\" || exit \"$?\"\n{END}\n"
-    )
+    if !links_commits(project) {
+        return None;
+    }
+    match event {
+        "pre-push" => Some(format!("please pre-push -- \"$@\" || {}", warn(event))),
+        "post-commit" | "post-merge" => Some(format!(
+            "if {pending}; then please {event} || {}; fi",
+            warn(event)
+        )),
+        "post-rewrite" => Some(format!(
+            "if {pending} || test -s \"$(git rev-parse --git-common-dir)/{}\"; then please {event} \"$@\" || {}; fi",
+            run_ids::ASSIGNED_FILE,
+            warn(event)
+        )),
+        _ => None,
+    }
 }
 
 fn desired(
     before: Option<&FileState>,
     owner: &str,
-    event: &str,
-    required: bool,
+    command: Option<&str>,
 ) -> Result<Option<FileState>> {
+    let required = command.is_some();
     let Some(before) = before else {
-        return Ok(required.then(|| FileState {
-            text: format!("{HEADER}{}", block(owner, event)),
+        return Ok(command.map(|command| FileState {
+            text: format!("{HEADER}{}", block(owner, command)),
             mode: 0o755,
         }));
     };
@@ -324,11 +354,7 @@ fn desired(
         );
         (shebang.len(), shebang.len())
     };
-    let replacement = if required {
-        block(owner, event)
-    } else {
-        String::new()
-    };
+    let replacement = command.map_or_else(String::new, |command| block(owner, command));
     let whole = text.starts_with(HEADER) && start == HEADER.len() && end == text.len();
     if whole && !required {
         return Ok(None);
@@ -349,28 +375,30 @@ fn desired(
 }
 
 /// Effective assignments already include Rule Set inheritance and imported Rules.
-fn hook_required(project: &Project, event: &str) -> bool {
-    if event == POST_COMMIT {
-        return project
-            .config
-            .publish
-            .as_ref()
-            .is_some_and(crate::config::PublishSettings::links_commits);
-    }
+fn rules_assigned(project: &Project, event: &str) -> bool {
+    GIT_EVENTS.contains(&event)
+        && project
+            .effective
+            .rules
+            .values()
+            .any(|rule| rule.execution_points.contains(event))
+}
+
+fn links_commits(project: &Project) -> bool {
     project
-        .effective
-        .rules
-        .values()
-        .any(|rule| rule.execution_points.contains(event))
+        .config
+        .publish
+        .as_ref()
+        .is_some_and(crate::config::PublishSettings::links_commits)
 }
 
 pub fn inspect(project: &Project) -> Result<Plan> {
     let (directory, owner) = location(project)?;
     let mut changes = Vec::new();
-    for event in GIT_EVENTS.iter().copied().chain([POST_COMMIT]) {
+    for event in GIT_EVENTS.iter().chain(LINK_EVENTS).copied() {
         let path = directory.join(event);
         let before = read(&path)?;
-        let after = desired(before.as_ref(), &owner, event, hook_required(project, event))
+        let after = desired(before.as_ref(), &owner, command(project, event).as_deref())
             .with_context(|| format!("inspect hook {}; no changes applied; resolve conflict manually, then run please sync", path.display()))?;
         if before != after {
             changes.push(Change {
@@ -568,7 +596,7 @@ pub fn prepare(
             "unsupported hook invocation context"
         );
         ensure!(
-            point == Some(invocation.event.as_str()) && hook_required(project, &invocation.event),
+            point == Some(invocation.event.as_str()) && rules_assigned(project, &invocation.event),
             "hook invocation point must match its Git event and require enabled Rules; run please sync manually"
         );
         let path = if invocation.path.is_absolute() {

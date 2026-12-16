@@ -3,18 +3,26 @@ name: Commit Links Follow Git Hook Runs
 area: reporting
 description: >-
   Each Git-hook verification run must receive a UUID. When publish.run_at
-  includes pre-commit or commit-msg, synchronization must install post-commit
-  and runs must keep their IDs in the current worktree's Git metadata,
-  including unsuccessful runs. Synchronization must remove the managed
-  post-commit section when neither point is selected. After a successful
-  commit, post-commit must clear the pending IDs and, if there are any,
-  attempt one commit link containing the repository, full commit ID and up to
-  the 100 most recent IDs in their original order. Delivery uses the same
-  gateway origin, API key and timeout as automatic attestation delivery.
-  Delivery failure must produce only a warning. A blocked commit leaves the
-  IDs pending for the next commit.
+  includes pre-commit or commit-msg, synchronization must install the managed
+  sections of post-commit, post-merge, post-rewrite and the pre-push reporting
+  section, and remove them when neither point is selected. Each pre-commit and
+  commit-msg run, including an unsuccessful one, must stay pending in the
+  current worktree's Git metadata with the commit that was HEAD when it ran,
+  keeping the 100 most recent. post-commit must assign the pending runs
+  recorded on the new commit's first parent to the new commit; post-merge
+  must do the same for a merge commit it created. Other runs stay pending.
+  post-rewrite must handle each old and new pair: for an amend, pending runs
+  recorded on the old commit go to the new commit; for a rebase, their
+  recorded HEAD moves to the new commit; in both, runs assigned to the old
+  commit move to the new one, merging lists in order and keeping the 100
+  newest. Pairs whose new commit is reachable from a remote-tracking
+  reference must be ignored. Assignments must live in the clone's common Git
+  directory, keep the 1,000 most recently assigned commits and survive a
+  push. These hooks must not contact the network and must exit without
+  starting Please Behave when there is nothing to assign or move.
 rationale: >-
-  The gateway can associate local attempts with the commit that followed
-  without adding link metadata to the commit or the working tree.
+  Commits are rewritten routinely, so runs must follow them locally to the
+  commit that is finally pushed, without metadata in the commit or the
+  working tree and without a network wait on every commit.
 decisions:
-  - why:DEC-0031
+  - why:DEC-0047

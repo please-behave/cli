@@ -1,0 +1,23 @@
+id: REQ-0381
+name: Push Records Carry Commit Links
+area: reporting
+description: >-
+  When publish.run_at includes pre-commit or commit-msg, pre-push must send
+  one push record to the gateway's POST /v1/pushes after verification lets
+  the push through, also when no rule is assigned to pre-push. The record
+  must contain the repository identity, the pre-push run ID when a
+  verification run has one, the updated references of the hook input with
+  their old object ID or null for a created reference and their new object
+  ID, and the 100 newest outgoing commits in push order, parents first, each
+  with its assigned run IDs, at most 1,000 in total and preferring the newest
+  commits. truncated must be true when more commits or references were
+  outgoing than the record carries. A push without outgoing commits sends
+  nothing. Delivery uses the gateway origin, API key and timeout of automatic
+  attestation delivery, makes one attempt, and a failure must only warn and
+  never block the push.
+rationale: >-
+  The push decides which commits matter, so one record per push links the
+  local runs to the commits that left the clone, including after a rejected
+  push and a rebase.
+decisions:
+  - why:DEC-0047

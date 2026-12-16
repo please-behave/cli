@@ -243,15 +243,39 @@ redirects. Automatic delivery uses a three-second timeout per request and
 never retries. A missing origin or credential, a rejected request or a
 transport failure produces a warning and preserves the run's exit status.
 
-## Linking hook runs to a commit
+## Linking hook runs to commits
 
 When `publish.run_at` includes `pre-commit` or `commit-msg`, `please sync`
-installs a managed `post-commit` section. The current worktree's Git directory
-holds the 100 most recent hook run IDs since the last commit. IDs from failed
-attempts stay pending until a commit succeeds.
+installs managed sections in `post-commit`, `post-merge` and `post-rewrite`
+and a reporting section in `pre-push`, also when no rule runs at `pre-push`.
+These sections never block Git: a failure warns and the hook exits 0.
 
-After a commit, the hook clears the pending batch before attempting delivery.
-If the batch contains any IDs, it sends one [commit link](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/commit-link.md)
-with the normalized repository, full commit ID and pending IDs. It uses the
-same API key and gateway origin as automatic attestation delivery. A delivery
-failure warns once and the batch is discarded. An empty batch sends nothing.
+Each `pre-commit` and `commit-msg` run stays pending in the current worktree's
+Git directory with the commit that was HEAD when it ran; the 100 most recent
+are kept. Runs of failed attempts stay pending too. The hooks below change
+only local state in the clone's common Git directory, which keeps the run IDs
+of the 1,000 most recently assigned commits, also after a push. They contact
+no gateway and do not start Please Behave when nothing is pending or assigned.
+
+- `post-commit` assigns the runs pending on the new commit's first parent to
+  the new commit.
+- `post-merge` does the same when the merge created a merge commit, so the
+  merge's `commit-msg` run belongs to the merge commit.
+- `post-rewrite` maps each old and new commit. An amend assigns the runs
+  pending on the old commit to the new one; a rebase moves their recorded
+  HEAD, so the runs of a blocked attempt reach the next commit. Runs assigned
+  to the old commit move to the new one, merged in order for a squash and
+  limited to the 100 newest. A pair whose new commit is already reachable
+  from a remote-tracking reference is ignored.
+
+At `pre-push`, after verification lets the push through, the CLI sends one
+[push record](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/push.md)
+with the normalized repository, the ID of the `pre-push` verification run
+when there is one, the updated references from the hook input (a created
+reference has a null `old`) and the 100 newest outgoing commits, parents
+first, each with its run IDs. The record carries at most 1,000 run IDs and
+keeps those of the newest commits. `truncated` is true when more commits or
+more than 20 references were outgoing. A push without outgoing commits sends
+nothing. Delivery uses the same API key, gateway origin and three-second
+timeout as automatic attestation delivery, makes one attempt and only warns
+on failure. The CLI sends no commit links.

@@ -1,5 +1,6 @@
 //! Projects verification reports onto the gateway ingest contract.
 use crate::{
+    change_set,
     config::{PublishSettings, RemovedPublishField},
     gateway, git_snapshot,
     report::{self, Item, Report, Status},
@@ -189,36 +190,97 @@ pub fn send_run(
     )
 }
 
-pub fn send_commit_link(root: &Path, run_ids: &[String]) -> Result<()> {
-    if run_ids.is_empty() {
-        return Ok(());
-    }
+const MAX_PUSHED_COMMITS: usize = 100;
+const MAX_PUSHED_RUNS: usize = 1_000;
+const MAX_REF_UPDATES: usize = 20;
+
+#[derive(Serialize)]
+struct PushRecord<'a> {
+    repository: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_id: Option<&'a str>,
+    ref_updates: &'a [RefUpdate<'a>],
+    commits: Vec<PushedCommit>,
+    truncated: bool,
+}
+
+#[derive(Serialize)]
+struct RefUpdate<'a> {
+    #[serde(rename = "ref")]
+    reference: &'a str,
+    old: Option<&'a str>,
+    new: &'a str,
+}
+
+#[derive(Serialize)]
+struct PushedCommit {
+    commit: String,
+    run_ids: Vec<String>,
+}
+
+/// Send the outgoing commits of a push with the runs assigned to them (why:DEC-0047).
+/// A push without outgoing commits sends nothing.
+pub fn send_push(
+    root: &Path,
+    remote: Option<&str>,
+    push_input: &str,
+    run_id: Option<&str>,
+) -> Result<()> {
     let settings = gateway::settings(root)?;
     if !settings.links_commits() {
         return Ok(());
     }
-    let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/commit-links")?;
+    let mut updates = Vec::new();
+    for line in push_input.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        ensure!(fields.len() == 4, "malformed pre-push reference line");
+        let (local, remote_ref, remote_sha) = (fields[1], fields[2], fields[3]);
+        ensure!(
+            change_set::is_object_id(local) && change_set::is_object_id(remote_sha),
+            "malformed object ID in pre-push input"
+        );
+        if !change_set::is_zero(local) {
+            updates.push(RefUpdate {
+                reference: remote_ref,
+                old: (!change_set::is_zero(remote_sha)).then_some(remote_sha),
+                new: local,
+            });
+        }
+    }
+    let more_updates = updates.len() > MAX_REF_UPDATES;
+    updates.truncate(MAX_REF_UPDATES);
+    let (outgoing, more_commits) = outgoing(root, remote, &updates)?;
+    if outgoing.is_empty() {
+        return Ok(());
+    }
+    let assigned = crate::reconciliation::assigned_runs(root)?;
+    let mut budget = MAX_PUSHED_RUNS;
+    // The newest commits keep their runs when the record reaches its run bound.
+    let mut commits: Vec<PushedCommit> = outgoing
+        .into_iter()
+        .rev()
+        .map(|commit| {
+            let runs = assigned.get(&commit).map_or(&[][..], Vec::as_slice);
+            let run_ids = runs[runs.len() - runs.len().min(budget)..].to_vec();
+            budget -= run_ids.len();
+            PushedCommit { commit, run_ids }
+        })
+        .collect();
+    commits.reverse();
+    let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/pushes")?;
     let repository = gateway::repository(root, &settings)?;
-    let head = crate::process::run(
-        git_snapshot::git(root)
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .args(["rev-parse", "--verify", "HEAD^{commit}"]),
-        HOOK_DELIVERY_TIMEOUT,
-    )?;
-    ensure!(
-        head.status.success() && !head.timed_out && !head.stdout.truncated,
-        "cannot resolve the new Git commit"
-    );
-    let body = serde_json::to_vec(&serde_json::json!({
-        "repository": repository,
-        "commit": head.stdout.text.trim(),
-        "run_ids": run_ids,
-    }))?;
+    let body = serde_json::to_vec(&PushRecord {
+        repository: &repository,
+        run_id,
+        ref_updates: &updates,
+        commits,
+        truncated: more_updates || more_commits,
+    })?;
     let response = gateway::post_with_timeout(
         endpoint,
         gateway::api_key_authorization()?,
         &body,
-        "commit link",
+        "push record",
         HOOK_DELIVERY_TIMEOUT,
     )?;
     let status = response.status().as_u16();
@@ -226,8 +288,61 @@ pub fn send_commit_link(root: &Path, run_ids: &[String]) -> Result<()> {
         return Ok(());
     }
     Err(gateway::Exchange::of(&response).failure(&format!(
-        "commit link gateway rejected the request (HTTP {status})"
+        "push record gateway rejected the request (HTTP {status})"
     )))
+}
+
+/// The newest outgoing commits in push order, parents first, and whether there were more.
+fn outgoing(
+    root: &Path,
+    remote: Option<&str>,
+    updates: &[RefUpdate],
+) -> Result<(Vec<String>, bool)> {
+    if updates.is_empty() {
+        return Ok((Vec::new(), false));
+    }
+    let mut arguments = vec![
+        "rev-list".to_owned(),
+        "--topo-order".to_owned(),
+        "--reverse".to_owned(),
+        format!("--max-count={}", MAX_PUSHED_COMMITS + 1),
+    ];
+    arguments.extend(updates.iter().map(|update| update.new.to_owned()));
+    for old in updates.iter().filter_map(|update| update.old) {
+        // A remote tip that is unknown locally, as before a rejected "fetch first" push, excludes nothing.
+        if git(root, &["cat-file", "-e", &format!("{old}^{{commit}}")])?
+            .status
+            .success()
+        {
+            arguments.push(format!("^{old}"));
+        }
+    }
+    arguments.push("--not".to_owned());
+    arguments.push(remote.map_or_else(
+        || "--remotes".to_owned(),
+        |name| format!("--remotes={name}"),
+    ));
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let list = git(root, &arguments)?;
+    ensure!(
+        list.status.success() && !list.stdout.truncated,
+        "cannot list the outgoing commits"
+    );
+    let mut commits: Vec<String> = list.stdout.text.lines().map(str::to_owned).collect();
+    let more = commits.len() > MAX_PUSHED_COMMITS;
+    commits.drain(..commits.len().saturating_sub(MAX_PUSHED_COMMITS));
+    Ok((commits, more))
+}
+
+fn git(root: &Path, arguments: &[&str]) -> Result<crate::process::Output> {
+    let output = crate::process::run(
+        git_snapshot::git(root)
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .args(arguments),
+        HOOK_DELIVERY_TIMEOUT,
+    )?;
+    ensure!(!output.timed_out, "Git timed out while listing the push");
+    Ok(output)
 }
 
 pub fn send(root: &Path, gateway_url: &str) -> Result<()> {

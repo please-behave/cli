@@ -2033,10 +2033,9 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
 }
 
 #[test]
-// @verifies REQ-0304, REQ-0346, REQ-0372: actual Git hooks link attempts, isolate worktrees and clear the batch on gateway failure.
-fn links_hook_runs_to_the_next_commit_in_their_worktree() {
+// @verifies REQ-0304, REQ-0346, REQ-0372: actual Git hooks assign attempts locally, isolate worktrees and send no commit link.
+fn assigns_hook_runs_to_the_next_commit_in_their_worktree() {
     const ATTEST: (u16, &str) = (201, "/v1/attestations");
-    const LINK: (u16, &str) = (201, "/v1/commit-links");
 
     let listener = listen();
     let project = fixture(Some("Fixture.Example/Owner/Repo"));
@@ -2052,6 +2051,9 @@ fn links_hook_runs_to_the_next_commit_in_their_worktree() {
     support::commit_all(root);
     let sync = cli(root, &["sync", "--yes"], None);
     assert!(sync.status.success(), "{sync:?}");
+    for hook in ["post-commit", "post-merge", "post-rewrite"] {
+        assert!(root.join(".git/hooks").join(hook).exists(), "{hook}");
+    }
 
     let checkout = tempfile::tempdir().unwrap();
     let worktree = checkout.path().join("checkout");
@@ -2068,28 +2070,16 @@ fn links_hook_runs_to_the_next_commit_in_their_worktree() {
     assert_eq!(failed[1]["overall"], "FAIL");
     fs::remove_file(blocked).unwrap();
 
-    let (output, linked) = commit_with_gateway(&listener, &worktree, true, &[ATTEST, ATTEST, LINK]);
-    assert_commit_batch(&output, &worktree, &linked, &linked[..2]);
+    let (output, linked) = commit_with_gateway(&listener, &worktree, true, &[ATTEST, ATTEST]);
+    assert_commit_runs(&output, root, &worktree, &linked);
 
-    let (output, linked) =
-        commit_with_gateway(&listener, root, true, &[ATTEST, ATTEST, (503, LINK.1)]);
-    let attempts: Vec<_> = failed
-        .into_iter()
-        .chain(linked[..2].iter().cloned())
-        .collect();
-    assert_commit_batch(&output, root, &linked, &attempts);
-    let warning = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(
-        warning
-            .matches("Warning: could not deliver commit link")
-            .count(),
-        1
-    );
-    assert!(warning.contains("HTTP 503"), "{output:?}");
+    let (output, linked) = commit_with_gateway(&listener, root, true, &[ATTEST, ATTEST]);
+    let attempts: Vec<_> = failed.into_iter().chain(linked).collect();
+    assert_commit_runs(&output, root, root, &attempts);
 
     let (output, _) = commit_with_gateway(&listener, root, false, &[]);
     assert!(output.status.success(), "{output:?}");
-    assert!(!root.join(".git/please-pending-run-ids").exists());
+    assert!(!root.join(".git/please-pending-runs").exists());
     support::write(
         root,
         ".please/config.toml",
@@ -2097,13 +2087,16 @@ fn links_hook_runs_to_the_next_commit_in_their_worktree() {
     );
     let sync = cli(root, &["sync", "--yes"], None);
     assert!(sync.status.success(), "{sync:?}");
-    assert!(!root.join(".git/hooks/post-commit").exists());
+    for hook in ["post-commit", "post-merge", "post-rewrite"] {
+        assert!(!root.join(".git/hooks").join(hook).exists(), "{hook}");
+    }
 }
 
-fn assert_commit_batch(output: &Output, root: &Path, linked: &[Value], attempts: &[Value]) {
+/// The attempts' run IDs are well-formed, distinct and assigned to the new commit in order.
+fn assert_commit_runs(output: &Output, root: &Path, checkout: &Path, attempts: &[Value]) {
     assert!(output.status.success(), "{output:?}");
     let head = support::command("git")
-        .current_dir(root)
+        .current_dir(checkout)
         .args(["rev-parse", "HEAD"])
         .output()
         .unwrap();
@@ -2134,33 +2127,34 @@ fn assert_commit_batch(output: &Output, root: &Path, linked: &[Value], attempts:
             .len(),
         ids.len()
     );
-    assert_eq!(
-        linked[2],
-        json!({
-            "repository": "fixture.example/owner/repo",
-            "commit": String::from_utf8_lossy(&head.stdout).trim(),
-            "run_ids": ids,
-        })
+    let assigned = fs::read_to_string(root.join(".git/please-commit-runs")).unwrap();
+    let line = format!(
+        "{} {}",
+        String::from_utf8_lossy(&head.stdout).trim(),
+        ids.join(" ")
     );
+    assert!(assigned.lines().any(|entry| entry == line), "{assigned}");
 }
 
 #[test]
-// @verifies REQ-0372: the pending batch keeps the newest 100 run IDs in order.
-fn bounds_the_pending_commit_link_batch() {
+// @verifies REQ-0372: the pending runs keep the newest 100 in order, each with the HEAD it ran on.
+fn bounds_the_pending_runs() {
     let project = fixture(Some("fixture.example/owner/repo"));
     let root = project.path();
-    let path = root.join(".git/please-pending-run-ids");
+    let path = root.join(".git/please-pending-runs");
     let ids: Vec<_> = (0..=100)
-        .map(|index| format!("00000000-0000-4000-8000-{index:012x}"))
+        .map(|index| format!("00000000-0000-4000-8000-{index:012x} -\n"))
         .collect();
-    fs::write(&path, format!("{}\n", ids[..100].join("\n"))).unwrap();
+    fs::write(&path, ids[..100].concat()).unwrap();
     let settings = config::PublishSettings {
         repository: None,
         run_at: vec!["commit-msg".into()],
     };
-    reconciliation::track_run(root, Some(&settings), &ids[100]).unwrap();
-    assert_eq!(reconciliation::take_pending(root).unwrap(), ids[1..]);
-    assert!(!path.exists());
+    let run_id = ids[100].split(' ').next().unwrap();
+    reconciliation::track_run(root, Some(&settings), "pre-push", run_id).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), ids[..100].concat());
+    reconciliation::track_run(root, Some(&settings), "commit-msg", run_id).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), ids[1..].concat());
 }
 
 #[test]

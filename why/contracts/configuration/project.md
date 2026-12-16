@@ -118,8 +118,8 @@ The optional `run_at` array defaults to empty. It accepts `pre-commit`,
 `commit-msg` and `pre-push`. Any other execution point is a configuration
 error. Use `please publish` to deliver reports from those points.
 
-Selecting `pre-commit` or `commit-msg` also enables the
-[commit link hook](../report/document.md#linking-hook-runs-to-a-commit).
+Selecting `pre-commit` or `commit-msg` also enables
+[linking hook runs to commits](../report/document.md#linking-hook-runs-to-commits).
 
 `auth` and `key_env` are rejected as unknown fields. Remove them when
 upgrading a configuration. Automatic hook delivery reads the API key from

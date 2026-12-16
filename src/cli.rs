@@ -34,6 +34,15 @@ pub enum Words {
     },
     #[command(hide = true)]
     PostCommit,
+    #[command(hide = true)]
+    PostMerge,
+    #[command(hide = true)]
+    PostRewrite { kind: String },
+    #[command(hide = true)]
+    PrePush {
+        #[arg(last = true)]
+        hook_arguments: Vec<std::ffi::OsString>,
+    },
     /// Trust a Git repository for imports, or list the trusted ones.
     Trust {
         #[arg(required_unless_present = "list", help = "Git location to trust")]

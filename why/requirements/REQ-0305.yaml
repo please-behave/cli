@@ -2,9 +2,10 @@ id: REQ-0305
 name: Hooks Follow Assignments
 area: setup
 description: >-
-  A verification hook must be installed exactly when an enabled rule is
-  assigned to its execution point, after rule set inheritance and imports.
-  Its managed content must be removed when no such assignment remains.
+  A verification hook must run its execution point exactly when an enabled
+  rule is assigned to it, after rule set inheritance and imports. Its managed
+  content must be removed when no such assignment remains and no reporting
+  section of commit linking needs the hook.
 rationale: >-
   Hooks never run an empty gate and never linger after the rules that needed
   them are gone.

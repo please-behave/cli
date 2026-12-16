@@ -174,10 +174,10 @@ pub fn collect(root: &Path, point: &str, hook: Option<&HookContext>) -> Result<C
     }
 }
 
-fn is_zero(sha: &str) -> bool {
+pub(crate) fn is_zero(sha: &str) -> bool {
     sha.bytes().all(|b| b == b'0')
 }
-fn is_object_id(sha: &str) -> bool {
+pub(crate) fn is_object_id(sha: &str) -> bool {
     matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
