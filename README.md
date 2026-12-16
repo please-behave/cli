@@ -44,7 +44,7 @@ correctness.
 Download the archive for your platform and `SHA256SUMS` from
 [GitHub Releases](https://github.com/please-behave/cli/releases).
 Native downloads are available for macOS Apple Silicon and Intel, and
-Linux x64 and ARM64 with glibc. Windows builds are not provided.
+Linux x64 and ARM64. Windows builds are not provided.
 
 Calculate the archive's SHA-256 checksum using `shasum -a 256` on macOS or
 `sha256sum` on Linux and compare it with the matching entry in `SHA256SUMS`.
@@ -54,8 +54,8 @@ Extract the archive and place its `please` executable in a directory on PATH.
 please --version
 ```
 
-Downloads are not signed or notarized. Linux binaries are built on Ubuntu
-24.04; compatibility with older glibc systems is not guaranteed.
+Downloads are not signed or notarized. Linux binaries are statically linked
+(musl) and run on any distribution.
 
 The executable needs Git and the tools your rules invoke. It needs no Rust,
 Python or Node runtime of its own. AI reviews additionally require an adapter

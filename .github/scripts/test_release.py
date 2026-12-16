@@ -29,7 +29,7 @@ def load(name: str) -> ModuleType:
 
 
 set_version = load("set-release-version").set_version
-TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")
+TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -118,7 +118,7 @@ class ReleaseTests(unittest.TestCase):
         release = [{"os": os_name, "target": target} for os_name, target in re.findall(r"- \{os: ([^,]+), target: ([^}]+)\}", workflow)]
         self.assertEqual({entry["target"] for entry in release}, set(TARGETS))
         self.assertEqual(len(release), len(TARGETS))
-        self.assertIn({"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"}, release)
+        self.assertIn({"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-musl"}, release)
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertNotIn("matrix:", ci)
         self.assertIn("BUILD_TARGET=x86_64-unknown-linux-gnu", ci)
@@ -145,7 +145,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("install_args: python rust github:please-behave/cli", candidate)
         self.assertIn("MISE_AUTO_INSTALL: 'false'", workflow)
         self.assertNotIn("rustup toolchain install", workflow)
-        self.assertNotIn("rustup target add", workflow)  # All release runners build natively.
+        self.assertIn('rustup target add "$BUILD_TARGET"', workflow)  # Linux runners add the musl target; macOS builds natively.
         tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
         self.assertEqual(tasks["build"]["run"], "cargo build --release --locked")
         self.assertEqual(tasks["package"]["run"], "python3 .github/scripts/package-release.py")
