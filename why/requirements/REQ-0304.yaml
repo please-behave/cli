@@ -8,8 +8,8 @@ description: >-
   never block Git: they turn their failures into a warning and exit 0.
 rationale: >-
   Verification can intervene before work is committed or shared. Reporting
-  can follow runs to the commits that exist after commits, merges and
-  rewrites, and send them out with the push.
+  can follow runs to the commits that exist after commits, merges,
+  fast-forwards and rewrites, and send them out with the push.
 decisions:
   - DEC-0004
   - why:DEC-0047

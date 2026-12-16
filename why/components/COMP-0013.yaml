@@ -14,7 +14,8 @@ scope:
     Guards against recursive hook invocation.
   - >-
     Generates hook run IDs, keeps pending runs with their HEAD in Git metadata
-    and assigns them to commits across commits, merges and rewrites.
+    and assigns them to commits across commits, merges, fast-forwards and
+    rewrites.
 out_of_scope:
   - description: Running the rules that a hook triggers.
     owner: COMP-0002

@@ -466,6 +466,66 @@ fn blocked_runs_follow_a_pull_rebase_to_the_next_commit() {
 }
 
 #[test]
+// @verifies REQ-0372: runs of a blocked attempt follow a fast-forward of git pull and of git pull --rebase without local commits to the next commit.
+fn blocked_runs_follow_a_fast_forward_pull_to_the_next_commit() {
+    let gateway = Gateway::start();
+    let clone = Clone::new(&gateway, false);
+    for (index, pull) in [["pull", "-q", "--no-rebase"], ["pull", "-q", "--rebase"]]
+        .iter()
+        .enumerate()
+    {
+        clone.blocked();
+        let mut runs = gateway.run_ids();
+        assert_eq!(runs.len(), 2);
+        let upstream = clone.upstream_change(&[&format!("u{index}")]);
+
+        clone.ok(pull);
+        assert_eq!(clone.head(), upstream);
+        let head = clone.commit(&format!("c{index}"));
+        runs.extend(gateway.run_ids());
+
+        assert!(
+            clone
+                .assigned()
+                .contains(&format!("{head} {}\n", runs.join(" "))),
+            "{pull:?}: {}",
+            clone.assigned()
+        );
+        clone.ok(&["push", "-q"]);
+        gateway.take();
+    }
+    assert!(!clone.root.join(".git/please-pending-runs").exists());
+}
+
+#[test]
+// @verifies REQ-0372: a checkout of another branch between a blocked attempt and the commit leaves the blocked runs pending.
+fn blocked_runs_stay_pending_across_a_branch_checkout() {
+    let gateway = Gateway::start();
+    let clone = Clone::new(&gateway, false);
+    let upstream = clone.upstream_change(&["u"]);
+    clone.ok(&["fetch", "-q"]);
+    clone.ok(&["branch", "ahead", &upstream]);
+    clone.blocked();
+    let blocked = gateway.run_ids();
+
+    clone.ok(&["switch", "-q", "ahead"]);
+    let head = clone.commit("c");
+    let own = gateway.run_ids();
+
+    assert!(
+        clone
+            .assigned()
+            .contains(&format!("{head} {}\n", own.join(" "))),
+        "{}",
+        clone.assigned()
+    );
+    let pending = fs::read_to_string(clone.root.join(".git/please-pending-runs")).unwrap();
+    for run in &blocked {
+        assert!(pending.contains(run), "{pending}");
+    }
+}
+
+#[test]
 // @verifies REQ-0372, REQ-0381: a push rejected with "fetch first" sends its commits, the push after the rebase sends the rebased commits with the runs.
 fn rejected_push_is_followed_by_a_record_of_the_rebased_commits() {
     let gateway = Gateway::start();

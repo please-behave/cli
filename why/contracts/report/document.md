@@ -260,7 +260,11 @@ no gateway and do not start Please Behave when nothing is pending or assigned.
 - `post-commit` assigns the runs pending on the new commit's first parent to
   the new commit.
 - `post-merge` does the same when the merge created a merge commit, so the
-  merge's `commit-msg` run belongs to the merge commit.
+  merge's `commit-msg` run belongs to the merge commit. When the merge
+  fast-forwarded `HEAD`, also in `git pull --rebase` without local commits,
+  it moves the recorded HEAD of the runs pending on the old `HEAD` to the new
+  one, so the runs of a blocked attempt reach the next commit. A checkout or
+  a reset moves no runs.
 - `post-rewrite` maps each old and new commit. An amend assigns the runs
   pending on the old commit to the new one; a rebase moves their recorded
   HEAD, so the runs of a blocked attempt reach the next commit. Runs assigned

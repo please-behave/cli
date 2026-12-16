@@ -10,7 +10,10 @@ description: >-
   current worktree's Git metadata with the commit that was HEAD when it ran,
   keeping the 100 most recent. post-commit must assign the pending runs
   recorded on the new commit's first parent to the new commit; post-merge
-  must do the same for a merge commit it created. Other runs stay pending.
+  must do the same for a merge commit it created, and for a fast-forward,
+  also of git pull --rebase without local commits, must move the recorded
+  HEAD of the runs pending on the old HEAD to the new HEAD. Other runs stay
+  pending, also across a checkout or a reset.
   post-rewrite must handle each old and new pair: for an amend, pending runs
   recorded on the old commit go to the new commit; for a rebase, their
   recorded HEAD moves to the new commit; in both, runs assigned to the old

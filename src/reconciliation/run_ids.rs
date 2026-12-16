@@ -69,16 +69,51 @@ pub fn assign_commit(root: &Path) -> Result<()> {
 }
 
 /// post-merge: a merge commit created by this merge takes the runs pending on its first parent.
+/// A fast-forward, also of `git pull --rebase` without local commits, moves the recorded HEAD
+/// of the runs pending on the old HEAD to the new one.
 pub fn assign_merge(root: &Path) -> Result<()> {
-    let line = output(root, &["rev-list", "--parents", "-n", "1", "HEAD"])?;
-    let commits: Vec<&str> = line.split_whitespace().collect();
-    let Some((head, parents)) = commits.split_first() else {
+    let Some(old) = commit(root, "ORIG_HEAD")? else {
         return Ok(());
     };
-    if parents.len() < 2 || commit(root, "ORIG_HEAD")?.as_deref() != Some(parents[0]) {
+    let line = output(root, &["rev-list", "--parents", "-n", "1", "HEAD"])?;
+    let commits: Vec<&str> = line.split_whitespace().collect();
+    let Some((&head, parents)) = commits.split_first() else {
         return Ok(());
+    };
+    if parents.len() >= 2 && parents[0] == old {
+        return assign(root, head, &old);
     }
-    assign(root, head, parents[0])
+    if head != old && is_ancestor(root, &old, head)? {
+        return follow_fast_forward(root, &old, head);
+    }
+    Ok(())
+}
+
+fn follow_fast_forward(root: &Path, old: &str, new: &str) -> Result<()> {
+    let store = Store::open(root)?;
+    let mut pending = store.pending()?;
+    let mut moved = false;
+    for run in pending.iter_mut().filter(|run| run.head == old) {
+        new.clone_into(&mut run.head);
+        moved = true;
+    }
+    if moved {
+        store.write_pending(&pending)?;
+    }
+    Ok(())
+}
+
+fn is_ancestor(root: &Path, ancestor: &str, descendant: &str) -> Result<bool> {
+    let result = git(root, &["merge-base", "--is-ancestor", ancestor, descendant])?;
+    ensure!(
+        !result.timed_out,
+        "cannot compare {ancestor} with {descendant}"
+    );
+    match result.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => anyhow::bail!("Git merge-base failed: {}", result.stderr.text.trim()),
+    }
 }
 
 fn assign(root: &Path, commit: &str, parent: &str) -> Result<()> {
