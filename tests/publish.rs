@@ -17,6 +17,7 @@ use std::{
     net::TcpListener,
     path::Path,
     process::Output,
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::Duration,
 };
@@ -249,6 +250,9 @@ fn exchange_command(
     (output, body)
 }
 
+/// Distinct messages keep commits made within one second from sharing a hash.
+static COMMITS: AtomicUsize = AtomicUsize::new(0);
+
 fn commit_with_gateway(
     listener: &TcpListener,
     root: &Path,
@@ -283,7 +287,7 @@ fn commit_with_gateway(
             "commit.gpgsign=false",
             "commit",
             "-qm",
-            "fixture",
+            &format!("fixture {}", COMMITS.fetch_add(1, Ordering::Relaxed)),
             "--allow-empty",
         ])
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
