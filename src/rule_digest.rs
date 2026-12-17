@@ -5,7 +5,7 @@ pub(crate) mod knowledge;
 
 use crate::{
     config::{self, RuleDefinition},
-    discovery,
+    discovery, hex,
     limits::{MAX_INSTRUCTION_BYTES, MAX_METADATA_BYTES},
     repository_identity,
 };

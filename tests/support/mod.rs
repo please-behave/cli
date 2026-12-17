@@ -1,4 +1,4 @@
-use std::{fs, path::Path, process::Command};
+use std::{fmt::Write as _, fs, path::Path, process::Command};
 
 pub fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -299,4 +299,13 @@ pub fn open_pty(size: Option<(u16, u16)>) -> (fs::File, fs::File) {
         tcsetwinsize(&slave, size).unwrap();
     }
     (fs::File::from(master), slave)
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }

@@ -545,10 +545,7 @@ fn plan_identity(
         "adapter_origins": project.external_adapters.iter().map(|(id, source)| (id, &source.origin)).collect::<BTreeMap<_,_>>(),
         "complete": snapshot.complete, "change_base": plan.change_base, "scheduled": plan.scheduled, "omitted": plan.omitted,
     });
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&identity)?)
-    ))
+    Ok(crate::hex(&Sha256::digest(serde_json::to_vec(&identity)?)))
 }
 
 pub fn build_with_context(

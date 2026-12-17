@@ -1686,7 +1686,7 @@ fn registers_committed_checks_and_reviews_and_reports_repeated_and_conflicting_v
              "blocking": true, "prompt": PROMPT, "knowledge": knowledge,
              "definition": {"id": "review-fixture", "version": "2.3", "description": "Review",
                             "review": {"prompt": "prompt.md"}},
-             "files": {"prompt.md": format!("sha256:{:x}", Sha256::digest(PROMPT))},
+             "files": {"prompt.md": format!("sha256:{}", support::hex(&Sha256::digest(PROMPT)))},
              "shared_files": {}}
         ]
     });

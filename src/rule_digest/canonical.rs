@@ -4,12 +4,14 @@ use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use super::hex;
+
 /// Calculate the scheme 2 rule digest. Reject unsupported values and object
 /// keys that collide after line ending normalization.
 pub(super) fn digest(input: Value) -> Result<String> {
     let canonical = canonicalize(input)?;
     let bytes = serde_json::to_vec(&canonical)?;
-    Ok(format!("v2:sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("v2:sha256:{}", hex(&Sha256::digest(bytes))))
 }
 
 fn canonicalize(value: Value) -> Result<Value> {

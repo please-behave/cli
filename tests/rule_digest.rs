@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use support::{command, write};
+use support::{command, hex, write};
 
 const REMOTE: &str = "ssh://git@GitHub.COM:443/example/catalog.git";
 const SOURCE: &str = "github.com/example/catalog";
@@ -32,7 +32,7 @@ fn vectors() -> Vec<Vector> {
 }
 
 fn sha256(content: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(content))
+    format!("sha256:{}", hex(&Sha256::digest(content)))
 }
 
 fn write_check(root: &Path) {

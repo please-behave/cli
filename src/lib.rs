@@ -37,3 +37,14 @@ pub use run::{
     verify_project_with_context, verify_project_with_fail_fast, verify_project_with_mode,
     verify_project_with_progress,
 };
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}

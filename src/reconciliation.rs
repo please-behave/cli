@@ -165,10 +165,7 @@ fn repository_identity(root: &Path) -> Result<(PathBuf, String)> {
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?)
     .canonicalize()?;
-    let owner = format!(
-        "{:x}",
-        Sha256::digest(common.as_os_str().as_encoded_bytes())
-    );
+    let owner = crate::hex(&Sha256::digest(common.as_os_str().as_encoded_bytes()));
     Ok((common, owner))
 }
 

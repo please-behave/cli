@@ -125,7 +125,7 @@ struct State {
 }
 
 fn hash(value: impl AsRef<[u8]>) -> String {
-    format!("{:x}", Sha256::digest(value.as_ref()))
+    crate::hex(&Sha256::digest(value.as_ref()))
 }
 
 impl Import {

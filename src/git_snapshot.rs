@@ -219,16 +219,13 @@ pub fn capture(root: &Path) -> Result<Snapshot> {
         files.insert(
             path,
             FileState {
-                sha256: format!("{:x}", Sha256::digest(&bytes)),
+                sha256: crate::hex(&Sha256::digest(&bytes)),
                 bytes: bytes.len() as u64,
                 executable,
             },
         );
     }
-    let fingerprint = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(&head, &files))?)
-    );
+    let fingerprint = crate::hex(&Sha256::digest(serde_json::to_vec(&(&head, &files))?));
     Ok(Snapshot {
         head,
         fingerprint,

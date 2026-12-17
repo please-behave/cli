@@ -269,7 +269,7 @@ fn hash(content: &[u8]) -> String {
         Ok(text) => Sha256::digest(text.replace("\r\n", "\n").replace('\r', "\n")),
         Err(_) => Sha256::digest(content),
     };
-    format!("sha256:{digest:x}")
+    format!("sha256:{}", crate::hex(&digest))
 }
 
 fn read(root: &Path, path: &str) -> Result<Vec<u8>> {

@@ -99,17 +99,14 @@ printf '%s' "$point"
         String::from_utf8_lossy(&output.stderr)
     );
     // A governor running in this repository must not activate Please Behave's guard.
-    let governor_owner = format!(
-        "{:x}",
-        Sha256::digest(
-            root.path()
-                .join(".git")
-                .canonicalize()
-                .unwrap()
-                .as_os_str()
-                .as_encoded_bytes()
-        )
-    );
+    let governor_owner = support::hex(&Sha256::digest(
+        root.path()
+            .join(".git")
+            .canonicalize()
+            .unwrap()
+            .as_os_str()
+            .as_encoded_bytes(),
+    ));
     // No --at exercises the default pre-push context too.
     for point in points.into_iter().map(Some).chain([None]) {
         let expected = point.unwrap_or("pre-push");

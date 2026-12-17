@@ -402,7 +402,7 @@ fn digest(root: &Path) -> Result<String> {
     );
     let mut hasher = Sha256::new();
     walk(root, root, 0, &mut hasher, &mut 0, &mut 0)?;
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(crate::hex(&hasher.finalize()))
 }
 
 pub(super) fn validate_revision(revision: &Path, commit: &str) -> Result<PathBuf> {
