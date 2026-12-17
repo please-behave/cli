@@ -367,8 +367,9 @@ fn answer_with_headers(
     let mut body = vec![0; length.unwrap()];
     request.read_exact(&mut body).unwrap();
     assert!(!String::from_utf8_lossy(&body).contains(credential));
-    let document = serde_json::from_slice(&body).unwrap();
+    let document: Value = serde_json::from_slice(&body).unwrap();
     let response_body = reply(&document);
+    let document = without_durations(document);
     // Even adversarial response bodies and redirect locations must stay out of diagnostics.
     let redirect = format!(
         "Location: http://{}/redirect\r\n",
@@ -381,6 +382,19 @@ fn answer_with_headers(
     )
     .unwrap();
     stream.write_all(&response_body).unwrap();
+    document
+}
+
+/// Measured durations vary between runs; the replies still see them.
+fn without_durations(mut document: Value) -> Value {
+    for result in document
+        .get_mut("results")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        result.as_object_mut().unwrap().remove("duration_ms");
+    }
     document
 }
 
@@ -3038,4 +3052,62 @@ fn format_two_registration_preserves_digest_inputs() {
     assert_eq!(local["definition"], sets["sets"][1]["definition"]);
     assert!(local["definition"].get("format").is_none());
     assert!(local["definition"].get("kind").is_none());
+}
+
+#[test]
+// @verifies REQ-0346: a duration within 0 to 86,400,000 ms is published per result, one outside is omitted.
+fn publishes_result_durations_within_the_gateway_bound() {
+    let root = fixture(Some("fixture.example/owner/repo"));
+    git(
+        root.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@example.invalid:other/repo.git",
+        ],
+    );
+    let durations = [0, 1234, 86_400_000, 86_400_001];
+    for index in 0..durations.len() {
+        support::check(
+            root.path(),
+            &format!("rule-{index}"),
+            &["check"],
+            "exit 0\n",
+        );
+    }
+    support::commit_all(root.path());
+    let mut report = run(root.path(), 0);
+    for (item, duration_ms) in report.results.iter_mut().zip(durations) {
+        item.duration_ms = duration_ms;
+    }
+    let path = root
+        .path()
+        .join(format!(".please/reports/{}.json", report.number));
+    fs::write(&path, serde_json::to_vec(&report).unwrap()).unwrap();
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Value::Null));
+    let sink = captured.clone();
+    let (output, _) = exchange_delivery(
+        &listen(),
+        root.path(),
+        201,
+        &["publish"],
+        "/v1/attestations",
+        move |document| {
+            *sink.lock().unwrap() = document.clone();
+            KEY.as_bytes().to_vec()
+        },
+    );
+    assert_output(&output, 0, "Attestation accepted");
+    let published = captured.lock().unwrap().clone();
+    let durations: Vec<Value> = published["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| result.get("duration_ms").cloned().unwrap_or(Value::Null))
+        .collect();
+    assert_eq!(
+        durations,
+        [json!(0), json!(1234), json!(86_400_000), Value::Null]
+    );
 }

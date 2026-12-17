@@ -180,7 +180,9 @@ because the commit is still being created. At other points it uses
 contains 1 to 256 Unicode characters without NUL, and `context` when
 `PLEASE_CONTEXT` contains 1 to 128 Unicode characters without NUL, at every
 execution point. Invalid values are omitted. Each result, including an
-integrity result, contributes its `id`, `kind` and `status`. A non-blocking
+integrity result, contributes its `id`, `kind` and `status`, and its
+`duration_ms` when the saved value is within the gateway's bound of 0 to
+86,400,000 milliseconds; a larger value is omitted. A non-blocking
 review's FAIL or ERROR maps to WARN and CANCELLED maps to NOT_RUN. All other
 statuses pass through. The projection excludes the local repository path and
 all captured output, messages, findings and explanations.

@@ -52,8 +52,12 @@ struct RuleResult<'a> {
     kind: &'a str,
     status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     rule: Option<PublishedRule<'a>>,
 }
+
+const MAX_DURATION_MS: u64 = 86_400_000;
 
 #[derive(Serialize)]
 struct PublishedRule<'a> {
@@ -97,6 +101,7 @@ impl<'a> From<&'a Item> for RuleResult<'a> {
             id: &item.id,
             kind: &item.kind,
             status,
+            duration_ms: Some(item.duration_ms).filter(|ms| *ms <= MAX_DURATION_MS),
             rule: item
                 .rule_metadata
                 .as_ref()

@@ -4,7 +4,9 @@ area: reporting
 description: >-
   Please must send an attestation matching the gateway ingest contract with
   the report version, execution point, overall verdict and each
-  result's run-scoped ID, kind and mapped status. It must project saved rule
+  result's run-scoped ID, kind and mapped status, adding the result's
+  duration in milliseconds when it is within 0 to 86,400,000 and omitting it
+  otherwise. It must project saved rule
   identities that fit the gateway contract, adding the version and digest
   together when both are available. Results without such an identity,
   including integrity results and results from older reports without rule
