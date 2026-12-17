@@ -138,6 +138,7 @@ class ReleaseTests(unittest.TestCase):
         candidate = jobs["release-candidate"]
         ordered = ["mise run build --offline", "actions/release/governance@", "mise run package", "actions/release/evidence@"]
         self.assertEqual([candidate.index(step) for step in ordered], sorted(candidate.index(step) for step in ordered))
+        self.assertIn("context: ${{ matrix.target }}", candidate)
         self.assertIn("operation: record", candidate)
         self.assertIn("target: ${{ matrix.target }}", candidate)
         for name in ("plan", "release-readiness", "release-candidate", "publish"):
