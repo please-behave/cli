@@ -131,7 +131,7 @@ pub enum Words {
         gateway_url: Option<String>,
         #[arg(
             long,
-            help = "Build and validate registrations locally without sending them"
+            help = "Validate the registrations of the current commit without sending them"
         )]
         dry_run: bool,
     },

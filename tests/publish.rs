@@ -989,7 +989,7 @@ fn policy_dry_run_validates_the_committed_document() {
     }
     fs::write(project.join(path), STAGED_POLICY).unwrap();
     support::commit_all(project);
-    assert_output(&dry_run(), 0, "Registration documents validated.");
+    assert_output(&dry_run(), 0, "Registration documents of commit ");
     fs::write(project.join(path), STAGED_POLICY).unwrap();
     support::commit_all(project);
     fs::write(project.join(path), POLICY).unwrap();
@@ -1102,7 +1102,7 @@ fn policy_dry_run_validates_waivers() {
     ] {
         fs::write(project.join(path), with_waivers(&waivers)).unwrap();
         support::commit_all(project);
-        assert_output(&dry_run(), 0, "Registration documents validated.");
+        assert_output(&dry_run(), 0, "Registration documents of commit ");
     }
     fs::write(
         project.join(path),
@@ -1110,7 +1110,7 @@ fn policy_dry_run_validates_waivers() {
     )
     .unwrap();
     support::commit_all(project);
-    assert_output(&dry_run(), 0, "Registration documents validated.");
+    assert_output(&dry_run(), 0, "Registration documents of commit ");
 }
 
 #[test]
@@ -1323,7 +1323,7 @@ fn registration_dry_run_and_delivery_validate_the_same_documents() {
     let url = gateway_url(&listener);
     let dry_run = || cli(project, &["register", "--dry-run"], None);
     let send = || cli(project, &["register", "--gateway-url", &url], None);
-    assert_output(&dry_run(), 0, "Registration documents validated.");
+    assert_output(&dry_run(), 0, "Registration documents of commit ");
     assert_output(&cli(project, &["register"], None), 2, "--gateway-url");
     assert_output(&send(), 2, "ACTIONS_ID_TOKEN_REQUEST_URL");
     assert_no_request(&listener);
@@ -1640,6 +1640,29 @@ fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
     );
     assert_output(&invoke(), 2, "ruleset.yaml differs from the current commit");
     assert_no_request(&listener);
+
+    support::commit_all(project);
+    support::write(
+        project,
+        LOCAL_SET_PATH,
+        &format!("{LOCAL_SET}version = '3.1'\n# uncommitted\n"),
+    );
+    assert_output(
+        &cli(project, &["register", "--dry-run"], None),
+        2,
+        "ruleset.toml differs from the current commit",
+    );
+}
+
+#[test]
+fn register_dry_run_help_names_the_current_commit() {
+    let root = registration_fixture();
+    let output = cli(root.path(), &["register", "--help"], None);
+    assert_output(
+        &output,
+        0,
+        "Validate the registrations of the current commit without sending them",
+    );
 }
 
 #[test]
@@ -2968,7 +2991,7 @@ fn registration_requires_declared_shared_paths_for_source_references() {
         &format!("shared_paths = ['lib']\n{referencing}"),
     );
     support::commit_all(project);
-    assert_output(&dry_run(), 0, "Registration documents validated.");
+    assert_output(&dry_run(), 0, "Registration documents of commit ");
 
     support::write(project, "lib/util.sh", "changed\n");
     assert_output(&dry_run(), 2, "lib/util.sh differs from the current commit");

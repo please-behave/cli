@@ -17,9 +17,12 @@ for each rule and set before computing any rule digest. The gateway requires the
 the workflow's repository.
 
 `please register --dry-run` prepares and validates the same registration
-documents as delivery. It requires no gateway URL
-or OIDC token and sends no requests. It exits with status 0 when preparation
-succeeds.
+documents of the current commit as delivery. It requires no gateway URL
+or OIDC token, needs no network access and sends no requests. It needs a
+repository identity from the network Git remote named `origin` or from
+`[publish].repository`. It exits with status 0 when preparation succeeds and
+names the validated commit in its message. It does not validate the working
+tree or the index.
 
 A rule directory contains `rule.toml`. Discovery uses the current commit,
 the index and nonignored untracked paths. It includes disabled rules and rules
@@ -64,7 +67,9 @@ that end with the [diagnostic suffix](record.md#diagnostic-suffix).
 Registration includes local definitions in `.please/rulesets/<id>/ruleset.toml`
 and shareable `ruleset.toml` definitions in the source repository. These definitions
 reference Rule directories relative to the repository root, as for an import.
-The set's path identifies its containing directory.
+The set's path identifies its containing directory. Staged, unstaged and
+untracked changes to a set definition or its `ruleset.yaml` fail preparation,
+as for rules and policies.
 
 Before sending any batch, the command prepares each set using its committed
 definition and sibling [`ruleset.yaml`](../rule-knowledge/README.md). It

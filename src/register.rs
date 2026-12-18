@@ -175,7 +175,7 @@ pub(crate) fn send_with_authorization(
         .collect();
     require_clean_inputs(root, &directories, &shared, &individual_inputs, &head)?;
     let Some((gateway_url, endpoint)) = delivery else {
-        show("Registration documents validated.");
+        show(&validated_message(&head));
         return Ok(());
     };
     let authorization = authorize(&endpoint)?;
@@ -320,6 +320,10 @@ fn validate_source(source: &str) -> Result<()> {
         "registration requires a normalized Git host and path in origin or publish.repository"
     );
     Ok(())
+}
+
+fn validated_message(head: &str) -> String {
+    format!("Registration documents of commit {} validated.", &head[..7])
 }
 
 fn head(root: &Path) -> Result<String> {
