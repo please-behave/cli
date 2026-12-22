@@ -2960,7 +2960,9 @@ fn diagnostics_fall_back_to_the_codes_of_the_cli() {
         let stderr = stderr_of(&output);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(
-            stderr.trim_end().ends_with(" (reason=gateway_unreachable)"),
+            stderr
+                .trim_end()
+                .ends_with(": the connection was refused (reason=gateway_unreachable)"),
             "{stderr}"
         );
         assert!(

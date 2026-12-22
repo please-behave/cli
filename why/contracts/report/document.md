@@ -240,7 +240,10 @@ in diagnostics or logs.
 Delivery succeeds on HTTP 201 and reports credential rejection, rate
 limiting, document rejection, other gateway responses and transport failures
 distinctly, each ending with the
-[diagnostic suffix](../release-facts/record.md#diagnostic-suffix). Both paths preserve the report and its verdict and follow no
+[diagnostic suffix](../release-facts/record.md#diagnostic-suffix). A request
+without a response names its cause before the suffix, such as a refused
+connection, a rejected TLS certificate or a timeout, and never echoes the
+underlying error text. Both paths preserve the report and its verdict and follow no
 redirects. Automatic delivery uses a 30-second timeout per request and
 never retries. A missing origin or credential, a rejected request or a
 transport failure produces a warning and preserves the run's exit status.

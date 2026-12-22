@@ -104,11 +104,37 @@ pub(crate) fn post(
         .header("Authorization", authorization)
         .header("Content-Type", "application/json")
         .send(body)
-        .map_err(|_| {
+        .map_err(|error| {
             unreachable(&format!(
-                "could not reach the {destination} gateway or receive its response"
+                "could not reach the {destination} gateway or receive its response: {}",
+                transport_cause(&error)
             ))
         })
+}
+
+/// A fixed phrase, because the library's error text can echo the URL or a proxy.
+fn transport_cause(error: &ureq::Error) -> &'static str {
+    match error {
+        ureq::Error::Timeout(_) => "the request timed out",
+        ureq::Error::HostNotFound => "the host name did not resolve",
+        ureq::Error::ConnectionFailed => "the connection failed",
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => "the TLS handshake failed",
+        ureq::Error::Io(error) => io_cause(error),
+        _ => "the exchange failed",
+    }
+}
+
+fn io_cause(error: &std::io::Error) -> &'static str {
+    // rustls errors arrive wrapped in I/O errors, and ureq does not re-export their type.
+    if error.to_string().starts_with("invalid peer certificate") {
+        return "the TLS certificate was rejected";
+    }
+    match error.kind() {
+        std::io::ErrorKind::ConnectionRefused => "the connection was refused",
+        std::io::ErrorKind::InvalidData => "the TLS handshake failed",
+        std::io::ErrorKind::TimedOut => "the request timed out",
+        _ => "the connection broke",
+    }
 }
 
 /// What a diagnostic may echo from a gateway response: a reason code and a request ID.
