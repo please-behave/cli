@@ -3,10 +3,11 @@ name: Registration Discovers Policies In The Current Commit
 area: reporting
 description: >-
   Both register modes must discover every policy.toml in HEAD at any
-  directory depth. A policy inside a Rule or Rule Set directory or a declared
-  Rule shared path must fail with its path identified. Local policy inputs
-  must match the committed regular files and have no staged or unstaged
-  changes. In a repository without project configuration, register must
+  directory depth, together with the assignments/<id>/assignment.toml files in
+  its directory. A policy or assignment file inside a Rule or Rule Set
+  directory or a declared Rule shared path must fail with its path identified.
+  Local policy inputs, including assignment files, must match the committed
+  regular files and have no staged or unstaged changes. In a repository without project configuration, register must
   prepare only policies and derive the source from normalized origin.
   Configured projects must continue to honor publish.repository.
 rationale: >-
@@ -14,3 +15,4 @@ rationale: >-
   without adopting project configuration.
 decisions:
   - why:DEC-0044
+  - why:DEC-0054

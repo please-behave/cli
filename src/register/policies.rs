@@ -1,11 +1,13 @@
+mod assignments;
+
 use super::{
-    INVALID_RECEIPT, MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, Receipt, committed_text, git_text, post,
-    report_outcomes, validate_source,
+    INVALID_RECEIPT, MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, Receipt, State, committed_text, git_text,
+    post, report_outcomes, validate_source,
 };
 use crate::{config, discovery, rule_digest};
 use anyhow::{Context, Result, anyhow, ensure};
 use jsonschema::Validator;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,10 +23,10 @@ const MAX_STAGES: usize = 256;
 const MAX_REPOSITORIES: usize = 256;
 const MAX_WAIVERS: usize = 256;
 
+const SCHEMA_TEXT: &str = include_str!("../../why/contracts/configuration/policy.schema.json");
+
 static SCHEMA: LazyLock<Result<Validator>> = LazyLock::new(|| {
-    let schema = serde_json::from_str(include_str!(
-        "../../why/contracts/configuration/policy.schema.json"
-    ))?;
+    let schema = serde_json::from_str(SCHEMA_TEXT)?;
     jsonschema::options()
         .should_validate_formats(true)
         .build(&schema)
@@ -41,7 +43,8 @@ struct Policy<'a> {
     source: &'a str,
     path: String,
     commit: &'a str,
-    version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
     document: Value,
     #[serde(skip)]
     digest: String,
@@ -49,7 +52,8 @@ struct Policy<'a> {
 
 #[derive(Deserialize, Serialize)]
 struct Body {
-    version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
     classes: BTreeMap<String, Class>,
     assignments: Vec<Assignment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -71,7 +75,7 @@ struct Assignment {
     stages: Vec<Stage>,
 }
 
-#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 struct RuleSet {
     source: String,
     path: String,
@@ -92,12 +96,16 @@ struct Stage {
     minimum_version: String,
 }
 
+fn is_policy(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "policy.toml")
+}
+
 pub(super) fn definition_paths<'a>(
     paths: impl Iterator<Item = &'a str>,
 ) -> Result<BTreeSet<PathBuf>> {
     paths
         .map(Path::new)
-        .filter(|path| path.file_name().is_some_and(|name| name == "policy.toml"))
+        .filter(|path| is_policy(path) || assignments::policy_of(path).is_some())
         .map(|path| {
             ensure!(
                 !path.to_string_lossy().contains('\u{fffd}'),
@@ -176,17 +184,18 @@ pub(super) fn prepare<'a>(
     tree: &BTreeMap<&str, (&str, &str)>,
     paths: &BTreeSet<PathBuf>,
 ) -> Result<Batch<'a>> {
+    let files = assignments::by_policy(paths)?;
     ensure!(
-        paths.len() <= MAX_POLICIES,
+        files.len() <= MAX_POLICIES,
         "registration exceeds the gateway limit of {MAX_POLICIES} policies per batch"
     );
     if !paths.is_empty() {
         validate_policy_source(source)?;
     }
-    let policies = paths
+    let policies = files
         .iter()
-        .map(|path| {
-            prepare_one(root, source, commit, tree, path)
+        .map(|(path, assignment_files)| {
+            prepare_one(root, source, commit, tree, path, assignment_files)
                 .with_context(|| format!("cannot register policy {}", path.display()))
         })
         .collect::<Result<_>>()?;
@@ -199,6 +208,7 @@ fn prepare_one<'a>(
     commit: &'a str,
     tree: &BTreeMap<&str, (&str, &str)>,
     file: &Path,
+    assignment_files: &[&Path],
 ) -> Result<Policy<'a>> {
     let path = rule_digest::portable_path(file.parent().context("missing policy directory")?)?;
     let bytes = path.as_bytes();
@@ -209,9 +219,11 @@ fn prepare_one<'a>(
         "invalid policy registration directory"
     );
     let text = committed_text(root, file, MAX_BATCH_BYTES as u64, tree)?;
-    let document = parse(&text)?;
-    let body = validated_body(&document)?;
+    let mut document = parse(&text)?;
+    let mut body: Body = validated(&SCHEMA, &document)?;
     let version = body.version.clone();
+    body.canonicalize()?;
+    assignments::merge(root, tree, file, assignment_files, &mut document, &mut body)?;
     let digest = body.canonical_digest()?;
     Ok(Policy {
         source,
@@ -256,14 +268,17 @@ fn local_date_to_string(table: &mut toml::Value, key: &str) {
     }
 }
 
-fn validated_body(document: &Value) -> Result<Body> {
-    let schema = SCHEMA.as_ref().map_err(|error| anyhow!("{error:#}"))?;
+fn validated<T: DeserializeOwned>(
+    schema: &LazyLock<Result<Validator>>,
+    document: &Value,
+) -> Result<T> {
+    let schema = schema.as_ref().map_err(|error| anyhow!("{error:#}"))?;
     schema.validate(document).map_err(|error| {
         let path = error.instance_path().to_string();
         let path = if path.is_empty() { "<root>" } else { &path };
         anyhow!("field {path}: {}", error.masked())
     })?;
-    Ok(Body::deserialize(document)?)
+    Ok(T::deserialize(document)?)
 }
 
 fn validate_policy_source(source: &str) -> Result<()> {
@@ -279,24 +294,7 @@ fn validate_policy_source(source: &str) -> Result<()> {
 }
 
 impl Body {
-    fn canonical_digest(mut self) -> Result<String> {
-        ensure!(
-            self.classes.len() <= MAX_CLASSES
-                && self.assignments.len() <= MAX_ASSIGNMENTS
-                && self
-                    .assignments
-                    .iter()
-                    .map(|item| item.stages.len())
-                    .sum::<usize>()
-                    <= MAX_STAGES
-                && self.waivers.len() <= MAX_WAIVERS,
-            "policy exceeds the document bounds"
-        );
-        if let Some(version) = self.version.strip_suffix(".0")
-            && version.contains('.')
-        {
-            self.version.truncate(version.len());
-        }
+    fn canonicalize(&mut self) -> Result<()> {
         for class in self.classes.values_mut() {
             match class {
                 Class::All => {}
@@ -315,31 +313,55 @@ impl Body {
                 }
             }
         }
-        for assignment in &mut self.assignments {
-            assignment.canonicalize(&self.classes)?;
+        canonicalize_entries(&mut self.assignments, &mut self.waivers, &self.classes)
+    }
+
+    fn canonical_digest(mut self) -> Result<String> {
+        ensure!(
+            self.classes.len() <= MAX_CLASSES
+                && self.assignments.len() <= MAX_ASSIGNMENTS
+                && self
+                    .assignments
+                    .iter()
+                    .map(|item| item.stages.len())
+                    .sum::<usize>()
+                    <= MAX_STAGES
+                && self.waivers.len() <= MAX_WAIVERS,
+            "policy exceeds the document bounds"
+        );
+        if let Some(version) = &mut self.version
+            && let Some(short) = version.strip_suffix(".0")
+            && short.contains('.')
+        {
+            version.truncate(short.len());
         }
         self.assignments.sort_unstable();
-        self.canonicalize_waivers()?;
+        self.waivers.sort_unstable();
         rule_digest::digest(serde_json::to_value(self)?)
     }
 }
 
-impl Body {
-    fn canonicalize_waivers(&mut self) -> Result<()> {
-        for waiver in &mut self.waivers {
-            validate_policy_source(&waiver.repository)?;
-            validate_policy_source(&waiver.rule_set.source)?;
-            waiver.rule_set.path = rule_digest::normalize_line_endings(&waiver.rule_set.path);
-        }
-        self.waivers.sort_unstable();
-        ensure!(
-            self.waivers.windows(2).all(|pair| {
-                (&pair[0].repository, &pair[0].rule_set) != (&pair[1].repository, &pair[1].rule_set)
-            }),
-            "policy waives a repository and Rule Set more than once"
-        );
-        Ok(())
+fn canonicalize_entries(
+    assignments: &mut [Assignment],
+    waivers: &mut [Waiver],
+    classes: &BTreeMap<String, Class>,
+) -> Result<()> {
+    for assignment in assignments {
+        assignment.canonicalize(classes)?;
     }
+    for waiver in &mut *waivers {
+        validate_policy_source(&waiver.repository)?;
+        validate_policy_source(&waiver.rule_set.source)?;
+        waiver.rule_set.path = rule_digest::normalize_line_endings(&waiver.rule_set.path);
+    }
+    waivers.sort_unstable();
+    ensure!(
+        waivers.windows(2).all(|pair| {
+            (&pair[0].repository, &pair[0].rule_set) != (&pair[1].repository, &pair[1].rule_set)
+        }),
+        "policy waives a repository and Rule Set more than once"
+    );
+    Ok(())
 }
 
 impl Assignment {
@@ -381,17 +403,15 @@ impl Batch<'_> {
     ) -> Result<bool> {
         let (receipt, exchange): (Receipt, _) =
             post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
-        if !receipt
-            .outcomes
-            .iter()
-            .all(|item| rule_digest::valid_digest(&item.digest))
-        {
+        if !receipt.outcomes.iter().all(|item| {
+            rule_digest::valid_digest(&item.digest) && !matches!(item.outcome, State::Conflict)
+        }) {
             return Err(exchange.invalid_receipt(INVALID_RECEIPT));
         }
         report_outcomes(
             self.policies.iter().map(|policy| {
                 (
-                    format!("policy {} ({})", policy.version, policy.path),
+                    format!("policy {} ({})", policy.path, &policy.commit[..7]),
                     policy.digest.as_str(),
                 )
             }),

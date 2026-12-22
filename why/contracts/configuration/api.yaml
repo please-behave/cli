@@ -105,3 +105,12 @@ contracts:
     requirements:
       - REQ-0378
       - REQ-0379
+      - REQ-0382
+  - id: CON-0020
+    name: Policy Assignment File
+    document: policy-assignment.md
+    schema: policy-assignment.schema.json
+    requirements:
+      - REQ-0379
+      - REQ-0382
+      - REQ-0383

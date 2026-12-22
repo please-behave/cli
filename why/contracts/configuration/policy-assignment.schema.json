@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/please-behave/cli/why/contracts/configuration/policy-assignment.schema.json",
+  "title": "Policy assignment file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "format",
+    "rule_set",
+    "assignments"
+  ],
+  "properties": {
+    "kind": {
+      "const": "please-behave/policy-assignment"
+    },
+    "format": {
+      "type": "integer",
+      "const": 2
+    },
+    "rule_set": {
+      "$ref": "policy.schema.json#/$defs/rule_set"
+    },
+    "assignments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "classes",
+          "stages"
+        ],
+        "properties": {
+          "classes": {
+            "$ref": "policy.schema.json#/$defs/assignment/properties/classes"
+          },
+          "stages": {
+            "$ref": "policy.schema.json#/$defs/assignment/properties/stages"
+          }
+        }
+      }
+    },
+    "waivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "reason",
+          "expires"
+        ],
+        "properties": {
+          "repository": {
+            "$ref": "policy.schema.json#/$defs/waiver/properties/repository"
+          },
+          "reason": {
+            "$ref": "policy.schema.json#/$defs/waiver/properties/reason"
+          },
+          "expires": {
+            "$ref": "policy.schema.json#/$defs/waiver/properties/expires"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/please-behave/cli/why/contracts/configuration/policy.schema.json",
   "title": "Policy document",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "kind",
     "format",
-    "version",
     "classes",
     "assignments"
   ],

@@ -1,7 +1,8 @@
 # Policy document
 
-A policy is a `policy.toml` file with `kind = "please-behave/policy"`,
-integer `format = 2` and a string `version` in `A.B` or `A.B.C` form.
+A policy is a `policy.toml` file with `kind = "please-behave/policy"` and
+integer `format = 2`. An optional string `version` in `A.B` or `A.B.C` form has
+no effect on what applies (why:DEC-0053).
 It can live at any depth of the source repository outside Rule and Rule Set
 directories and declared Rule shared paths. The
 [schema](policy.schema.json) describes the parsed TOML in JSON form.
@@ -30,6 +31,8 @@ declare no waivers. The field is a compatible extension of format 2
 
 The CLI validates the document and the default bounds from the
 [ledger registration contract](https://github.com/please-behave/ledger/blob/main/why/contracts/ingest/policy-registration.md).
+[Assignment files](policy-assignment.md) can hold the assignments and waivers of
+single Rule Sets.
 [Registration](../release-facts/registration.md#governance-policies) uses the
-complete parsed document and compares the receipt to the ledger-compatible
+complete document, including the content of these files, and compares the receipt to the ledger-compatible
 digest.

@@ -1,0 +1,17 @@
+id: REQ-0383
+name: Invalid Assignment Files Fail Registration
+area: configuration
+description: >-
+  Both register modes must validate each assignment file against its schema and
+  the semantic checks of the policy document and identify an invalid file by its
+  path. They must fail with status 2 before sending any batch and name the paths
+  involved when two assignment files of a policy name the same Rule Set, when
+  policy.toml has an assignment or a waiver for a Rule Set that has an
+  assignment file, when an assignment file has no policy.toml in the directory
+  above assignments, or when an assignment file names a class that its policy
+  does not declare.
+rationale: >-
+  A Rule Set declared in one place cannot be changed or waived from another
+  file, and an owner sees which file to correct.
+decisions:
+  - why:DEC-0054

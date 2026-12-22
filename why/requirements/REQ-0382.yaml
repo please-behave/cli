@@ -1,0 +1,17 @@
+id: REQ-0382
+name: Assignment Files Merge Into Their Policy
+area: configuration
+description: >-
+  Both register modes must merge the assignments and waivers of every
+  assignments/<id>/assignment.toml in the directory of a policy.toml into the
+  document of that policy, adding the Rule Set of the file to each entry. The
+  document bounds must apply to the merged document. The same content in one
+  file or in several must give the same digest. The name of the directory below
+  assignments must not have to equal the Rule Set ID and must not change the
+  registered document.
+rationale: >-
+  Each owner can change the requirement of one Rule Set in its own file, while
+  the policy stays one document to register.
+decisions:
+  - DEC-0040
+  - why:DEC-0054

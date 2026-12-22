@@ -1,7 +1,7 @@
 # Rule, Rule Set, deployment target and policy registration
 
-`please register --gateway-url <URL>` registers committed rule, Rule Set and
-policy versions and configured deployment targets from the root of their Git working tree. The
+`please register --gateway-url <URL>` registers committed rule and Rule Set
+versions, policies and configured deployment targets from the root of their Git working tree. The
 owner invokes it from CI. It has no execution point or Git hook and runs independently
 of verification and attestation publication (why:DEC-0012).
 
@@ -115,23 +115,26 @@ delivery. A failed request or invalid receipt stops delivery of later batches.
 ## Governance policies
 
 The command discovers every [policy document](../configuration/policy.md) in
-the current Git commit. It verifies the local file bytes against the committed
-regular blob and rejects staged or unstaged changes to that file before any
-delivery. If project configuration is absent, only the policy batch is
+the current Git commit and merges its
+[assignment files](../configuration/policy-assignment.md) into it. It verifies
+the local bytes of each file against the committed regular blob and rejects
+staged or unstaged changes to these files before any delivery. If project configuration is absent, only the policy batch is
 prepared and the source comes from the normalized network Git remote named
 `origin`. With project configuration, `[publish]` and its repository override
 apply as for rules and Rule Sets.
 
 The command sends one nonempty policy batch in repository-relative path order
 after the rule, Rule Set and deployment target batches. Each entry supplies
-the source, directory (`.` at the repository root), commit, declared version
-and complete parsed document, including its waivers. The
+the source, directory (`.` at the repository root), commit and complete merged
+document, including its waivers. It carries `version` exactly when the document
+has one. The
 [gateway contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/policy-registration.md)
 defines the request and derives the branch from the verified GitHub OIDC token.
 
-The command prints `created`, `unchanged` or `conflict` with the version and
-directory for each outcome. It compares every receipt digest with its own
+The command prints `created` or `unchanged` with the directory and abbreviated
+commit of the policy for each outcome. Any other outcome makes the receipt
+invalid. It compares every receipt digest with its own
 [canonical policy digest](https://github.com/please-behave/ledger/blob/main/why/contracts/rule-digest/policy-digest.md).
-A conflict, digest mismatch, invalid receipt, rejected request, transport
-failure or invalid local policy input exits with status 2. Earlier outcome
+A digest mismatch, invalid receipt, rejected request, transport failure or
+invalid local policy input exits with status 2. Earlier outcome
 failures in valid receipts still cause status 2 after policy delivery.

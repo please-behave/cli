@@ -117,7 +117,7 @@ run the same rules.
 | `please run` | Run selected rules and save their results. |
 | `please status` | Inspect the newest report, or one chosen with `--report <number>`, and its freshness. |
 | `please publish --gateway-url <URL>` | Send an attestation from the newest current report to the specified gateway. |
-| `please register --gateway-url <URL>` | Register committed rule and Rule Set versions, configured deployment targets, and committed `policy.toml` documents. Repositories without project configuration can register policies from `origin`. |
+| `please register --gateway-url <URL>` | Register committed rule and Rule Set versions, configured deployment targets, and committed `policy.toml` documents with their optional `assignments/<id>/assignment.toml` files. Repositories without project configuration can register policies from `origin`. |
 | `please record release --gateway-url <URL> --version <version> [--commit <sha>]` | Record a release fact. The commit defaults to HEAD. |
 | `please record deployment --gateway-url <URL> --target <name> --repository <identity> (--version <version> \| --commit <sha>)` | Report the version or full commit deployed to a registered target. |
 | `please help` | Show commands and options. |

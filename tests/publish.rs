@@ -887,8 +887,18 @@ fn policy_repository() -> TempDir {
     root
 }
 
+fn head_commit(root: &Path) -> String {
+    let commit = support::command("git")
+        .current_dir(root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(commit.status.success());
+    String::from_utf8(commit.stdout).unwrap().trim_end().into()
+}
+
 #[test]
-// @verifies REQ-0379, REQ-0380: policy-only registration discovers HEAD documents at any depth and matches the ledger digest vectors.
+// @verifies REQ-0378, REQ-0379, REQ-0380: policy-only registration discovers HEAD documents at any depth and matches the ledger digest vectors.
 fn registers_only_policy_documents_without_project_configuration() {
     let root = policy_repository();
     let project = root.path();
@@ -904,6 +914,8 @@ fn registers_only_policy_documents_without_project_configuration() {
             "governance/nested/3",
             "governance/nested/4",
             ".",
+            "unversioned/1",
+            "unversioned/2",
         ][index];
         let mut toml = toml::to_string(&vector["input"]).unwrap();
         if index == 0 {
@@ -913,10 +925,13 @@ fn registers_only_policy_documents_without_project_configuration() {
         fs::create_dir_all(project.join(directory)).unwrap();
         fs::write(project.join(directory).join("policy.toml"), toml).unwrap();
         outcomes.push(json!({"outcome": "created", "digest": vector["digest"]}));
-        expected.push(json!({
-            "source": REGISTRATION_REPOSITORY, "path": directory,
-            "version": vector["input"]["version"], "document": vector["input"],
-        }));
+        let mut entry = json!({
+            "source": REGISTRATION_REPOSITORY, "path": directory, "document": vector["input"],
+        });
+        if let Some(version) = vector["input"].get("version") {
+            entry["version"] = version.clone();
+        }
+        expected.push(entry);
     }
     support::write(project, "unrelated/rule.toml", CHECK_RULE);
     support::write(project, "unrelated-set/ruleset.toml", LOCAL_SET);
@@ -933,18 +948,14 @@ fn registers_only_policy_documents_without_project_configuration() {
         "/v1/policy-registrations",
         move |_| serde_json::to_vec(&json!({"outcomes": outcomes})).unwrap(),
     );
-    let commit = support::command("git")
-        .current_dir(project)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    assert!(commit.status.success());
-    let commit = String::from_utf8(commit.stdout).unwrap();
+    let commit = head_commit(project);
     for policy in &mut expected {
-        policy["commit"] = commit.trim_end().into();
+        policy["commit"] = commit.as_str().into();
     }
-    assert_output(&output, 0, "created policy 2.7 (aaa)");
-    assert_output(&output, 0, "created policy 2.8 (.)");
+    for directory in ["aaa", ".", "unversioned/1"] {
+        let line = format!("created policy {directory} ({})", &commit[..7]);
+        assert_output(&output, 0, &line);
+    }
     assert_eq!(body, json!({"policies": expected}));
     assert_no_request(&listener);
 }
@@ -1161,25 +1172,26 @@ fn rejects_policy_documents_in_rule_material() {
 }
 
 #[test]
-// @verifies REQ-0380: policy receipts report all outcomes and fail for conflicts, mismatches and rejected requests.
+// @verifies REQ-0380: policy receipts name directory and commit and fail for conflicts, mismatches and rejected requests.
 fn reports_policy_outcomes_and_rejects_bad_receipts() {
     let root = policy_repository();
     let project = root.path();
     fs::write(project.join("policy.toml"), POLICY).unwrap();
     support::commit_all(project);
     let other_digest = format!("v2:sha256:{}", "a".repeat(64));
+    let unchanged = format!("unchanged policy . ({})", &head_commit(project)[..7]);
     for (status, response, code, message) in [
         (
             200,
             json!({"outcomes": [{"outcome": "unchanged", "digest": POLICY_DIGEST}]}),
             0,
-            "unchanged policy 2.8 (.)",
+            unchanged.as_str(),
         ),
         (
             200,
             json!({"outcomes": [{"outcome": "conflict", "digest": POLICY_DIGEST}]}),
             2,
-            "conflict (content changed without a new version) policy 2.8 (.)",
+            "invalid receipt",
         ),
         (
             200,
@@ -1249,10 +1261,292 @@ fn registers_policies_after_rules_sets_and_targets() {
     });
     let output = mock_delivery(project, &["register"], &gateway_url(&listener));
     let (rules, policies) = worker.join().unwrap();
-    assert_output(&output, 0, "created policy 2.8 (.)");
+    assert_output(&output, 0, "created policy . (");
     assert_eq!(policies["policies"][0]["source"], REGISTRATION_REPOSITORY);
     assert_eq!(policies["policies"][0]["commit"], rules["commit"]);
     assert_no_request(&listener);
+}
+
+const ASSIGNMENT_BASE: &str = r#"kind = "please-behave/policy"
+format = 2
+assignments = []
+[classes.everyone]
+type = "all"
+"#;
+const SECURITY_ENTRY: &str = r#"[[assignments]]
+classes = ["everyone"]
+stages = [{ date = 2027-01-01, minimum_version = "2.1" }]
+"#;
+const SECURITY_WAIVER: &str = r#"[[waivers]]
+repository = "github.com/example/legacy"
+reason = "Replaced."
+expires = 2027-05-01
+"#;
+const FIRST_FILE: &str = "governance/assignments/first/assignment.toml";
+const SECOND_FILE: &str = "governance/assignments/second/assignment.toml";
+
+fn rule_set_line(id: &str) -> String {
+    format!(
+        "rule_set = {{ source = \"github.com/example/standards\", path = \"sets/{id}\", id = \"{id}\" }}\n"
+    )
+}
+
+fn assignment_file(id: &str, entries: &str) -> String {
+    format!(
+        "kind = \"please-behave/policy-assignment\"\nformat = 2\n{}{entries}",
+        rule_set_line(id)
+    )
+}
+
+fn inline_entries(id: &str, entries: &str) -> String {
+    let rule_set = rule_set_line(id);
+    entries
+        .replace("[[assignments]]\n", &format!("[[assignments]]\n{rule_set}"))
+        .replace("[[waivers]]\n", &format!("[[waivers]]\n{rule_set}"))
+}
+
+fn registered_policy(project: &Path) -> Value {
+    support::commit_all(project);
+    let listener = listen();
+    let (_, mut body) = exchange_delivery(
+        &listener,
+        project,
+        200,
+        &["register"],
+        "/v1/policy-registrations",
+        |_| {
+            serde_json::to_vec(
+                &json!({"outcomes": [{"outcome": "created", "digest": POLICY_DIGEST}]}),
+            )
+            .unwrap()
+        },
+    );
+    body["policies"][0]["document"].take()
+}
+
+fn accepts_digest_of(project: &Path, digest: &str) {
+    let response =
+        serde_json::to_vec(&json!({"outcomes": [{"outcome": "created", "digest": digest}]}))
+            .unwrap();
+    let (output, _) = exchange_delivery(
+        &listen(),
+        project,
+        200,
+        &["register"],
+        "/v1/policy-registrations",
+        move |_| response,
+    );
+    assert_output(&output, 0, "created policy governance (");
+}
+
+#[test]
+// @verifies REQ-0380, REQ-0382: one file and several files with the same content register the same document and the ledger digest of the vectors.
+fn merges_assignment_files_into_the_policy_document() {
+    let vectors: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/ledger-policy-digest-vectors.json")).unwrap();
+    let vector = vectors
+        .iter()
+        .find(|vector| vector["name"] == "unordered without a version")
+        .unwrap();
+    let root = policy_repository();
+    let project = root.path();
+    let mut base = vector["input"].clone();
+    let assignments = base["assignments"].take();
+    base["assignments"] = json!([]);
+    support::write(
+        project,
+        "governance/policy.toml",
+        &toml::to_string(&base).unwrap(),
+    );
+    for (directory, id) in [("first", "security"), ("second", "lint")] {
+        let entries: Vec<Value> = assignments
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["rule_set"]["id"] == id)
+            .map(|entry| json!({"classes": entry["classes"], "stages": entry["stages"]}))
+            .collect();
+        let file = json!({
+            "kind": "please-behave/policy-assignment", "format": 2,
+            "rule_set": {"source": "github.com/example/standards", "path": format!("sets/{id}"), "id": id},
+            "assignments": entries,
+        });
+        support::write(
+            project,
+            &format!("governance/assignments/{directory}/assignment.toml"),
+            &toml::to_string(&file).unwrap(),
+        );
+    }
+    support::commit_all(project);
+    accepts_digest_of(project, vector["digest"].as_str().unwrap());
+
+    let entries = format!("{SECURITY_ENTRY}{SECURITY_WAIVER}");
+    fs::remove_file(project.join(SECOND_FILE)).unwrap();
+    support::write(project, "governance/policy.toml", ASSIGNMENT_BASE);
+    support::write(project, FIRST_FILE, &assignment_file("security", &entries));
+    let merged = registered_policy(project);
+    fs::remove_file(project.join(FIRST_FILE)).unwrap();
+    let inline = format!(
+        "{}{}",
+        ASSIGNMENT_BASE.replace("assignments = []\n", ""),
+        inline_entries("security", &entries)
+    );
+    support::write(project, "governance/policy.toml", &inline);
+    assert_eq!(merged, registered_policy(project));
+    assert_eq!(merged["waivers"][0]["rule_set"]["id"], "security");
+}
+
+type InvalidAssignment = (String, Vec<(&'static str, String)>, Vec<&'static str>);
+
+#[test]
+// @verifies REQ-0379, REQ-0382, REQ-0383: dry-run names the paths of each invalid assignment file, with and without project configuration.
+fn dry_run_rejects_invalid_assignment_files() {
+    let policy = "governance/policy.toml";
+    let valid = assignment_file("security", SECURITY_ENTRY);
+    let inline = ASSIGNMENT_BASE.replace("assignments = []\n", "");
+    let many = SECURITY_ENTRY.repeat(51);
+    let cases: Vec<InvalidAssignment> = vec![
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![(FIRST_FILE, valid.clone()), (SECOND_FILE, valid.clone())],
+            vec![FIRST_FILE, SECOND_FILE, "also declared"],
+        ),
+        (
+            format!("{inline}{}", inline_entries("security", SECURITY_ENTRY)),
+            vec![(FIRST_FILE, valid.clone())],
+            vec![policy, FIRST_FILE, "also declared"],
+        ),
+        (
+            format!(
+                "{ASSIGNMENT_BASE}{}",
+                inline_entries("security", SECURITY_WAIVER)
+            ),
+            vec![(FIRST_FILE, valid.clone())],
+            vec![policy, FIRST_FILE, "also declared"],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![("other/assignments/first/assignment.toml", valid.clone())],
+            vec![
+                "other/assignments/first/assignment.toml",
+                "other/policy.toml",
+            ],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![(FIRST_FILE, valid.replace("everyone", "missing"))],
+            vec![FIRST_FILE, "undeclared class"],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![(
+                FIRST_FILE,
+                assignment_file("security", "assignments = []\n"),
+            )],
+            vec![FIRST_FILE, "field /assignments"],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![(FIRST_FILE, valid.replace("policy-assignment", "policy"))],
+            vec![FIRST_FILE, "field /kind"],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![(FIRST_FILE, valid.replace("2027-01-01", "\"2027-02-30\""))],
+            vec![FIRST_FILE, "field /assignments/0/stages/0/date"],
+        ),
+        (
+            ASSIGNMENT_BASE.into(),
+            vec![
+                (FIRST_FILE, assignment_file("security", &many)),
+                (SECOND_FILE, assignment_file("lint", &many)),
+            ],
+            vec![policy, "document bounds"],
+        ),
+    ];
+    for configured in [false, true] {
+        for (document, files, messages) in &cases {
+            let root = if configured {
+                registration_fixture()
+            } else {
+                policy_repository()
+            };
+            let project = root.path();
+            support::write(project, policy, document);
+            for (path, text) in files {
+                support::write(project, path, text);
+            }
+            support::commit_all(project);
+            let output = cli(project, &["register", "--dry-run"], None);
+            for message in messages {
+                assert_output(&output, 2, message);
+            }
+        }
+        let root = if configured {
+            registration_fixture()
+        } else {
+            policy_repository()
+        };
+        let project = root.path();
+        support::write(project, policy, ASSIGNMENT_BASE);
+        support::write(project, FIRST_FILE, &valid);
+        support::commit_all(project);
+        let output = cli(project, &["register", "--dry-run"], None);
+        assert_output(&output, 0, "Registration documents of commit ");
+    }
+}
+
+#[test]
+// @verifies REQ-0379: an assignment file must match the commit, whether its change is staged, unstaged or a deletion.
+fn rejects_uncommitted_assignment_files() {
+    let root = policy_repository();
+    let project = root.path();
+    let valid = assignment_file("security", SECURITY_ENTRY);
+    support::write(project, "governance/policy.toml", ASSIGNMENT_BASE);
+    support::write(project, FIRST_FILE, &valid);
+    support::commit_all(project);
+    let expected = format!("{FIRST_FILE} differs from the current commit");
+    let dry_run = || cli(project, &["register", "--dry-run"], None);
+    support::write(project, FIRST_FILE, &valid.replace("2.1", "2.2"));
+    assert_output(&dry_run(), 2, &expected);
+    git(project, &["add", FIRST_FILE]);
+    support::write(project, FIRST_FILE, &valid);
+    assert_output(&dry_run(), 2, &expected);
+    git(project, &["reset", "--quiet"]);
+    assert_output(&dry_run(), 0, "Registration documents of commit ");
+    fs::remove_file(project.join(FIRST_FILE)).unwrap();
+    assert_output(&dry_run(), 2, &expected);
+}
+
+#[test]
+// @verifies REQ-0379: reject assignment files in Rule Set directories and declared shared paths.
+fn rejects_assignment_files_in_rule_material() {
+    for (extra, text, reason) in [
+        (
+            "governance/assignments/first/ruleset.toml".to_owned(),
+            LOCAL_SET.to_owned(),
+            "outside Rule and Rule Set directories",
+        ),
+        (
+            format!("{CHECK_DIRECTORY}/rule.toml"),
+            format!("shared_paths = ['governance/assignments']\n{CHECK_RULE}"),
+            "outside declared shared paths",
+        ),
+    ] {
+        let root = policy_repository();
+        let project = root.path();
+        support::write(project, "governance/policy.toml", ASSIGNMENT_BASE);
+        support::write(
+            project,
+            FIRST_FILE,
+            &assignment_file("security", SECURITY_ENTRY),
+        );
+        support::write(project, &extra, &text);
+        support::commit_all(project);
+        let output = cli(project, &["register", "--dry-run"], None);
+        assert_output(&output, 2, FIRST_FILE);
+        assert_output(&output, 2, reason);
+    }
 }
 
 fn registration_exchange(
