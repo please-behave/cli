@@ -12,6 +12,6 @@ rationale: >-
   The platform can identify which Rule Set versions a repository applied from
   the reported run evidence.
 decisions:
-  - why:DEC-0016
+  - why:DEC-0058
   - why:DEC-0018
   - why:DEC-0039

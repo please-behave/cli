@@ -10,4 +10,4 @@ rationale: >-
   The deploying repository keeps its target names reviewable alongside its
   configuration and can correct invalid declarations before delivery.
 decisions:
-  - why:DEC-0022
+  - why:DEC-0060

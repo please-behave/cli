@@ -2,7 +2,7 @@
 
 A policy is a `policy.toml` file with `kind = "please-behave/policy"` and
 integer `format = 2`. An optional string `version` in `A.B` or `A.B.C` form has
-no effect on what applies (why:DEC-0053).
+no effect on what applies (why:DEC-0065).
 It can live at any depth of the source repository outside Rule and Rule Set
 directories and declared Rule shared paths. The
 [schema](policy.schema.json) describes the parsed TOML in JSON form.

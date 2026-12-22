@@ -12,4 +12,4 @@ rationale: >-
   The owner can register its valid targets from CI and see the result of
   retrying the same declarations.
 decisions:
-  - why:DEC-0022
+  - why:DEC-0060

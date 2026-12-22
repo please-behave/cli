@@ -12,4 +12,4 @@ rationale: >-
   Workflows can retry deployment reports and identify an unregistered target
   or a technical failure.
 decisions:
-  - why:DEC-0023
+  - why:DEC-0061

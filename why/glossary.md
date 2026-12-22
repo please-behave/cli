@@ -133,7 +133,7 @@ release and contributes no verification evidence of its own.
 A deployment target belongs to the repository that deploys the software. The
 owner declares the target in its [project configuration](contracts/configuration/project.md#deployment-targets)
 and registers it from CI with [`please register`](contracts/release-facts/registration.md#deployment-targets).
-The authenticated owner and case-sensitive name identify a target (why:DEC-0022).
+The authenticated owner and case-sensitive name identify a target (why:DEC-0060).
 
 ## Deployment Fact
 
@@ -141,7 +141,7 @@ A deployment fact is an authenticated report of the version or full commit of
 a software repository deployed to a registered target. The reporter owns the
 target and can report software from another repository. The ledger keeps the
 history and considers the latest deployment for each target and subject to be
-current (why:DEC-0023). See the [deployment fact command](contracts/release-facts/deployment.md).
+current (why:DEC-0061). See the [deployment fact command](contracts/release-facts/deployment.md).
 
 ## Adapter Profile
 

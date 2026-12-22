@@ -22,7 +22,7 @@ const BEGIN: &str = "# BEGIN PLEASE MANAGED";
 const END: &str = "# END PLEASE MANAGED";
 const HEADER: &str = "#!/bin/sh\n# Please Behave hook wrapper\n";
 const GUARD: &str = "PLEASE_ACTIVE_HOOK";
-/// Reporting hooks that keep commit links locally (why:DEC-0047).
+/// Reporting hooks that keep commit links locally (why:DEC-0068).
 const LINK_EVENTS: &[&str] = &["post-commit", "post-merge", "post-rewrite"];
 
 #[derive(Debug, Clone)]

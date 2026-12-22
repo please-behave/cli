@@ -17,7 +17,6 @@ description: >-
 rationale: >-
   Registered membership describes a reproducible set version from its owner's repository.
 decisions:
-  - why:DEC-0017
   - why:DEC-0039
   - why:DEC-0041
   - DEC-0040

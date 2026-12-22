@@ -14,5 +14,4 @@ rationale: >-
   Policy owners can register committed material from a governance repository
   without adopting project configuration.
 decisions:
-  - why:DEC-0044
-  - why:DEC-0054
+  - why:DEC-0065

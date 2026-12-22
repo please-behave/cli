@@ -10,4 +10,4 @@ rationale: >-
   Authors can supply a short human-readable label while stable technical IDs
   continue to identify Rule Sets.
 decisions:
-  - why:DEC-0016
+  - why:DEC-0058

@@ -12,4 +12,4 @@ rationale: >-
   Release workflows can retry delivery and identify a conflict with the
   preserved record or a technical failure.
 decisions:
-  - why:DEC-0020
+  - why:DEC-0059

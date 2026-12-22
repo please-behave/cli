@@ -1,4 +1,4 @@
-//! Git-hook run IDs and the commits they belong to (why:DEC-0047). Pending runs live in the
+//! Git-hook run IDs and the commits they belong to (why:DEC-0068). Pending runs live in the
 //! current worktree's Git directory, commit assignments in the clone's common Git directory.
 use super::safe_path;
 use crate::config::{self, PublishSettings};

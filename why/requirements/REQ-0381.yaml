@@ -20,4 +20,4 @@ rationale: >-
   local runs to the commits that left the clone, including after a rejected
   push and a rebase.
 decisions:
-  - why:DEC-0047
+  - why:DEC-0068

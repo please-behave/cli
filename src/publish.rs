@@ -220,7 +220,7 @@ struct PushedCommit {
     run_ids: Vec<String>,
 }
 
-/// Send the outgoing commits of a push with the runs assigned to them (why:DEC-0047).
+/// Send the outgoing commits of a push with the runs assigned to them (why:DEC-0068).
 /// A push without outgoing commits sends nothing.
 pub fn send_push(
     root: &Path,

@@ -12,4 +12,4 @@ rationale: >-
   fast-forwards and rewrites, and send them out with the push.
 decisions:
   - DEC-0004
-  - why:DEC-0047
+  - why:DEC-0068

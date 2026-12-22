@@ -28,4 +28,4 @@ rationale: >-
   commit that is finally pushed, without metadata in the commit or the
   working tree and without a network wait on every commit.
 decisions:
-  - why:DEC-0047
+  - why:DEC-0068

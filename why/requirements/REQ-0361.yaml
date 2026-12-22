@@ -9,4 +9,4 @@ description: >-
 rationale: >-
   Owners can register a set with its member versions and identify what to correct on failure.
 decisions:
-  - why:DEC-0017
+  - why:DEC-0041

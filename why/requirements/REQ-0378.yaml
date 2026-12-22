@@ -11,5 +11,4 @@ rationale: >-
   Authors can validate the same policy material locally that the ledger accepts.
 decisions:
   - DEC-0040
-  - why:DEC-0044
-  - why:DEC-0053
+  - why:DEC-0065

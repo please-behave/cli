@@ -3,7 +3,7 @@
 `please register --gateway-url <URL>` registers committed rule and Rule Set
 versions, policies and configured deployment targets from the root of their Git working tree. The
 owner invokes it from CI. It has no execution point or Git hook and runs independently
-of verification and attestation publication (why:DEC-0012).
+of verification and attestation publication (why:DEC-0040).
 
 The command shares the [delivery settings and HTTP origin rules](../report/document.md#publishing-evidence)
 of `please publish`. Delivery requires a gateway origin. `[publish]` can
@@ -102,7 +102,7 @@ order to [`POST /v1/target-registrations`](https://github.com/please-behave/gate
 after processing any rule and Rule Set receipts. It can send a target batch
 on its own. An empty list omits the batch. The batch contains only the target
 names and any descriptions. The gateway derives the owner from the authenticated
-sender (why:DEC-0022).
+sender (why:DEC-0060).
 
 The gateway receipt must contain one outcome per entry with the exact name in
 the same order. The command prints `created` or `unchanged` for each target

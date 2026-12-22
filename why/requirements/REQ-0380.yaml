@@ -16,5 +16,4 @@ rationale: >-
   Policy owners can identify which policy states were registered and detect a
   disagreement over the registered content.
 decisions:
-  - why:DEC-0044
-  - why:DEC-0053
+  - why:DEC-0065
