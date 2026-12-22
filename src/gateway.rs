@@ -93,18 +93,8 @@ pub(crate) fn post(
     body: &[u8],
     destination: &str,
 ) -> Result<ureq::http::Response<ureq::Body>> {
-    post_with_timeout(endpoint, authorization, body, destination, DELIVERY_TIMEOUT)
-}
-
-pub(crate) fn post_with_timeout(
-    endpoint: Uri,
-    authorization: HeaderValue,
-    body: &[u8],
-    destination: &str,
-    timeout: Duration,
-) -> Result<ureq::http::Response<ureq::Body>> {
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
+        .timeout_global(Some(DELIVERY_TIMEOUT))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()

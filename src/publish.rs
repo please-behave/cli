@@ -9,10 +9,8 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
-use std::{path::Path, time::Duration};
+use std::path::Path;
 use ureq::http::{HeaderValue, Uri};
-
-const HOOK_DELIVERY_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Default)]
 struct Declared<'a> {
@@ -185,7 +183,6 @@ pub fn send_run(
         report,
         &repository,
         endpoint,
-        HOOK_DELIVERY_TIMEOUT,
         Declared {
             agent: agent.as_deref(),
             context: context.as_deref(),
@@ -281,12 +278,11 @@ pub fn send_push(
         commits,
         truncated: more_updates || more_commits,
     })?;
-    let response = gateway::post_with_timeout(
+    let response = gateway::post(
         endpoint,
         gateway::api_key_authorization()?,
         &body,
         "push record",
-        HOOK_DELIVERY_TIMEOUT,
     )?;
     let status = response.status().as_u16();
     if status == 201 {
@@ -344,7 +340,7 @@ fn git(root: &Path, arguments: &[&str]) -> Result<crate::process::Output> {
         git_snapshot::git(root)
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .args(arguments),
-        HOOK_DELIVERY_TIMEOUT,
+        gateway::DELIVERY_TIMEOUT,
     )?;
     ensure!(!output.timed_out, "Git timed out while listing the push");
     Ok(output)
@@ -416,7 +412,6 @@ pub(crate) fn send_with_authorization(
         &report,
         &repository,
         endpoint,
-        gateway::DELIVERY_TIMEOUT,
         Declared { agent, context },
         None,
         authorize,
@@ -441,7 +436,6 @@ fn deliver(
     report: &Report,
     repository: &str,
     endpoint: Uri,
-    timeout: Duration,
     declared: Declared,
     run_id: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
@@ -449,8 +443,7 @@ fn deliver(
     let body = serde_json::to_vec(&attestation(report, repository, declared, run_id)?)?;
     let authorization = authorize(&endpoint)?;
 
-    let response =
-        gateway::post_with_timeout(endpoint, authorization, &body, "attestation", timeout)?;
+    let response = gateway::post(endpoint, authorization, &body, "attestation")?;
     let sentence = match response.status().as_u16() {
         201 => return Ok(()),
         401 | 403 => "attestation gateway rejected the API credentials".to_owned(),

@@ -241,7 +241,7 @@ Delivery succeeds on HTTP 201 and reports credential rejection, rate
 limiting, document rejection, other gateway responses and transport failures
 distinctly, each ending with the
 [diagnostic suffix](../release-facts/record.md#diagnostic-suffix). Both paths preserve the report and its verdict and follow no
-redirects. Automatic delivery uses a three-second timeout per request and
+redirects. Automatic delivery uses a 30-second timeout per request and
 never retries. A missing origin or credential, a rejected request or a
 transport failure produces a warning and preserves the run's exit status.
 
@@ -282,6 +282,6 @@ reference has a null `old`) and the 100 newest outgoing commits, parents
 first, each with its run IDs. The record carries at most 1,000 run IDs and
 keeps those of the newest commits. `truncated` is true when more commits or
 more than 20 references were outgoing. A push without outgoing commits sends
-nothing. Delivery uses the same API key, gateway origin and three-second
+nothing. Delivery uses the same API key, gateway origin and 30-second
 timeout as automatic attestation delivery, makes one attempt and only warns
 on failure. The CLI sends no commit links.
