@@ -1478,6 +1478,18 @@ fn help_lists_only_supported_commands_without_redundant_examples() {
 }
 
 #[test]
+fn publish_help_names_no_rejected_configuration_key() {
+    let d = tempdir().unwrap();
+    let output = cli(d.path(), &["publish", "--help"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("GitHub OIDC") && text.contains("id-token: write"));
+    for rejected in ["publish.auth", "api-key", "github-oidc", "key_env"] {
+        assert!(!text.contains(rejected), "{rejected}");
+    }
+}
+
+#[test]
 // @verifies REQ-0277: unknown command invocations reproduce top-level help.
 fn unknown_commands_show_top_level_help_without_execution_or_escalation() {
     let d = tempdir().unwrap();

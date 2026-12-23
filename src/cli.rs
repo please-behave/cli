@@ -107,7 +107,7 @@ pub enum Words {
     },
     /// Publish an attestation from the newest current report.
     #[command(
-        after_help = "Set publish.auth in .please/config.toml to api-key (default) or github-oidc. GitHub OIDC requires id-token: write."
+        after_help = "Publishing authenticates with GitHub OIDC and requires id-token: write."
     )]
     Publish {
         #[arg(
