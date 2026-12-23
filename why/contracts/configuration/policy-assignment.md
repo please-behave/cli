@@ -1,7 +1,7 @@
 # Policy assignment file
 
 An assignment file holds the assignments and waivers of one Rule Set
-(why:DEC-0065). It is located at `assignments/<id>/assignment.toml` in the
+(why:DEC-0071). It is located at `assignments/<id>/assignment.toml` in the
 directory of a [`policy.toml`](policy.md) and belongs to that policy. The files
 are optional. The directory name only organizes them: it does not have to equal
 the Rule Set ID and does not change the registered document. The

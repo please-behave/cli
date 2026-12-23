@@ -14,4 +14,4 @@ rationale: >-
   A Rule Set declared in one place cannot be changed or waived from another
   file, and an owner sees which file to correct.
 decisions:
-  - why:DEC-0065
+  - why:DEC-0071

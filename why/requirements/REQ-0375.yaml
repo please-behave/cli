@@ -15,4 +15,4 @@ rationale: >-
   tell failures apart by a stable identifier, while hostile responses still
   cannot reach the output.
 decisions:
-  - why:DEC-0038
+  - why:DEC-0070
