@@ -2,7 +2,7 @@
 
 This directory holds the Why of the CLI: the authoritative requirements, decisions, components and contracts that say what the product is and why. It follows the [Why documentation approach](https://github.com/why-first/why).
 
-The Why records **agreed-upon product statements**, including retained history. It describes the product specification, not implementation progress or validation results. It is neither a backlog nor a roadmap; direction belongs in the vision.
+The Why records **agreed-upon product statements** that hold now; replaced decisions are kept only for traceability. It describes the product specification, not implementation progress or validation results. It is neither a backlog nor a roadmap; direction belongs in the vision.
 
 ## Artifacts
 

@@ -16,8 +16,8 @@ decision: >-
   independently determine the aggregate outcome; the originating
   failure remains authoritative. The execution report must distinguish
   reviews that were not executed because the check phase did not
-  satisfy the gating condition. This behavior is mandatory for now;
-  configurable overrides may be introduced through a future decision.
+  satisfy the gating condition. This behavior is mandatory and
+  cannot be overridden by configuration.
 rationale: >-
   Separating deterministic validation from AI reviews avoids spending
   provider resources on executions that cannot pass their mandatory
@@ -26,5 +26,4 @@ rationale: >-
   subsequent AI reviews unnecessary. Preventing reviews after
   incomplete fail-fast execution avoids evaluating partially validated
   results. A fixed default keeps execution predictable and
-  cost-conscious while allowing future extensions if justified by
-  concrete use cases.
+  cost-conscious.

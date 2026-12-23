@@ -28,7 +28,7 @@ rationale: >-
   to coexist without requiring global naming coordination or a namespace
   that every rule set author must choose and keep collision-free. Stable rule
   identities simplify configuration resolution, result reporting,
-  and future auditing. Separating rule definitions from execution
+  and auditing. Separating rule definitions from execution
   points preserves predictable behavior while allowing scripts and
   other implementations to be reused. Checking uniqueness per source
   scope keeps every reference resolvable to exactly one rule without

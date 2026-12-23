@@ -11,8 +11,7 @@ decision: >-
   directory already exists, initialization must fail with a non-zero
   exit code without modifying existing files. Initialization does
   not perform configuration migrations, compatibility checks, or
-  reconciliation of existing configurations. Support for these
-  operations may be introduced separately in the future.
+  reconciliation of existing configurations.
 rationale: >-
   A successful initialization must indicate that the initial
   configuration was actually created. Treating an existing

@@ -12,7 +12,7 @@ behavior.
 | [Rule ID](#rule-id) | The identifier of a rule within its source. |
 | [Rule Identity](#rule-identity) | The global identity of a rule across runs and revisions. |
 | [Run-Scoped ID](#run-scoped-id) | The identifier used for a rule in plans and reports. |
-| [Rule Version](#rule-version) | An optional A.B label assigned by the rule owner. |
+| [Rule Version](#rule-version) | An optional A.B or A.B.C label assigned by the rule owner. |
 | [Check](#check) | A deterministic rule that runs a command. |
 | [Review](#review) | A rule that asks an AI to judge the project. |
 | [Rule Set](#rule-set) | A named group of rules with shared execution points. |
@@ -61,10 +61,12 @@ distinguishes bindings in references, plans and reports (DEC-0014).
 
 ## Rule Version
 
-A rule version is an optional A.B label that the [rule](#rule) owner declares in
-the [rule definition](contracts/configuration/rule.md#rule-version). A signals a
-fundamental change and B any other change. The label communicates the owner's
-judgment about the change. It carries no guarantee of reproducible behavior.
+A rule version is an optional A.B or A.B.C label that the [rule](#rule) owner
+declares in the [rule definition](contracts/configuration/rule.md#rule-version).
+A signals a fundamental change, B a change in behavior and C a change that is
+not meant to change results. With two parts, B covers both lower levels
+(why:DEC-0039). The label communicates the owner's judgment about the change. It
+carries no guarantee of reproducible behavior.
 
 ## Check
 

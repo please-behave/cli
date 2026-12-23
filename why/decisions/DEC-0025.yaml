@@ -19,6 +19,5 @@ rationale: >-
   The exit status separates the verdict from its explanation, matches the
   contract of checks and survives adapters that crash, because a crash cannot
   produce a valid structure and so never becomes PASS. Retaining raw output
-  makes technical failures diagnosable. It is unmasked for now because no
-  trivial solution for credentials in that output exists; masking as hosted CI
-  systems do may follow later.
+  makes technical failures diagnosable. It is unmasked because no
+  trivial solution for credentials in that output exists.
