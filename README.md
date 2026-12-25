@@ -6,9 +6,6 @@
 
 Enforce development rules across coding agents and workflows.
 
-> Please Behave is in early development and not ready for production use.
-> Configuration, schemas and protocols can change incompatibly without migration.
-
 Please Behave is a source-available governance CLI for Git projects. Define
 development expectations as version-controlled rules alongside your code,
 then evaluate them regardless of whether a person or a coding agent made
