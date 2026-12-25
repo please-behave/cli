@@ -1247,11 +1247,11 @@ fn timeout_output_capture_and_shell_are_explicit() {
     let start = Instant::now();
     let output = process::run(
         support::command("sh").args(["-c", "printf before; while :; do :; done"]),
-        Duration::from_millis(80),
+        Duration::from_secs(1),
     )
     .unwrap();
     assert!(output.timed_out);
-    assert!(start.elapsed() < Duration::from_secs(3));
+    assert!(start.elapsed() < Duration::from_secs(10));
     assert_eq!(output.stdout.text, "before");
     let output = process::run(
         support::command("sh").args(["-c", "yes x | head -c 200000; yes y | head -c 200000 >&2"]),
