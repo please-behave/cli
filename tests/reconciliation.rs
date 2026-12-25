@@ -798,6 +798,18 @@ fn actual_terminal_approval_and_rejection_gate_execution() {
 }
 
 #[test]
+fn planned_hook_paths_cannot_inject_control_characters() {
+    let root = project(&["pre-commit"]);
+    let parent = tempfile::tempdir().unwrap();
+    let renamed = parent.path().join("a\u{1b}[31mb");
+    fs::rename(root.path(), &renamed).unwrap();
+    let output = ok(cli(&renamed, &["sync", "--yes"]));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("a [31mb"), "{stderr}");
+    assert!(!stderr.contains('\u{1b}'));
+}
+
+#[test]
 // @verifies REQ-0282: sync installs hooks without executing the configured failing check.
 // @verifies REQ-0291: hook creation and removal report changes; repeated sync reports no-op.
 // @verifies REQ-0295: --yes applies the displayed hook plan without a terminal or prompt.
@@ -815,8 +827,15 @@ fn auto_approve_reconciles_noninteractively_without_executing_rules() {
     assert!(!hook(root.path(), "pre-commit").exists());
     let output = ok(cli(root.path(), &["sync", "--yes"]));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.starts_with("Planned changes:\n"));
-    assert!(stderr.contains("  Create hook: "));
+    let lines: Vec<_> = stderr.lines().collect();
+    assert_eq!(lines[0], "Planned changes:");
+    assert_eq!(lines.len(), 4, "{stderr}");
+    assert!(
+        lines[1..]
+            .iter()
+            .all(|line| line.starts_with("  Create hook: "))
+    );
+    assert!(stderr.ends_with('\n'));
     assert!(!stderr.contains("Auto-approved"));
     assert_eq!(output.stdout, b"Synchronization completed successfully.\n");
     assert!(!stderr.contains("Apply these changes?"));

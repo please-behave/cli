@@ -102,7 +102,11 @@ impl Plan {
                 (_, None) => "Remove owned hook",
                 _ => "Update hook managed section/permissions (preserve unmanaged content)",
             };
-            _ = writeln!(text, "  {action}: {}", change.path.display());
+            _ = writeln!(
+                text,
+                "  {action}: {}",
+                crate::terminal::clean(&change.path.display().to_string())
+            );
         }
         text
     }
@@ -556,10 +560,7 @@ pub fn reconcile(
 }
 
 fn approve_plan(plan: &Plan, auto_approve: bool) -> Result<bool> {
-    eprint!(
-        "Planned changes:\n{}",
-        crate::terminal::clean(&plan.display())
-    );
+    eprint!("Planned changes:\n{}", plan.display());
     if auto_approve {
         return Ok(true);
     }
