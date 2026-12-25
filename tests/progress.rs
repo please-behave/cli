@@ -220,7 +220,7 @@ fn concise_cli_keeps_diagnostics_and_avoids_duplicate_results() {
     assert!(
         String::from_utf8_lossy(&output.stdout)
             .strip_prefix(&version_line())
-            .is_some_and(|summary| summary.starts_with("ERROR · 2 rules · 1 errors ·"))
+            .is_some_and(|summary| summary.starts_with("ERROR · 2 rules · 1 error ·"))
     );
 }
 #[test]

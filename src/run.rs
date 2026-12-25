@@ -500,8 +500,8 @@ fn assemble_report(
         project: project.config.project.clone(),
         overall: report::overall_of(&items, checks_only),
         git_summary: format!(
-            "{} working files fingerprinted; HEAD {}; {}",
-            snapshot.files.len(),
+            "{} fingerprinted; HEAD {}; {}",
+            report::counted(snapshot.files.len(), "working file"),
             snapshot.head.as_deref().unwrap_or("unborn"),
             git_snapshot::working_summary(&project.root)
                 .unwrap_or_else(|e| format!("Git status summary unavailable: {e}"))

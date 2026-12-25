@@ -428,7 +428,7 @@ fn human_plan_uses_english_and_preserves_layout_and_values() {
             "Adapter availability not checked · Planned model calls: 1\n",
             "Context: 120 / 1000 bytes\n",
             "Review Architektur · Adapter profile: reviewer · Adapter: review-adapter · Timeout: 60 s\n",
-            "Scope of architecture: 1 files · Content: 30 bytes · Change set: 40 bytes\n",
+            "Scope of architecture: 1 file · Content: 30 bytes · Change set: 40 bytes\n",
             "Review criteria: 80 / 500 bytes\n",
             "Requirements: why/requirements/README.md · entire file\n",
             "Requirements: DESIGN.md · Architecture, Boundaries\n",
@@ -1484,6 +1484,35 @@ fn help_lists_only_supported_commands_without_redundant_examples() {
         );
     }
     assert!(Cli::try_parse_from(["please", "help"]).is_ok());
+}
+
+#[test]
+fn record_help_shows_the_options_of_each_fact() {
+    let d = tempdir().unwrap();
+    for (fact, options) in [
+        ("release", vec!["--gateway-url", "--version", "--commit"]),
+        (
+            "deployment",
+            vec![
+                "--gateway-url",
+                "--target",
+                "--repository",
+                "--version",
+                "--commit",
+            ],
+        ),
+    ] {
+        let output = cli(d.path(), &["record", fact, "--help"]);
+        assert!(output.status.success());
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&format!("Usage: please record {fact}")));
+        for option in options {
+            assert!(
+                text.contains(&format!("      {option} ")),
+                "{fact} {option}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2590,18 +2619,18 @@ fn outcome_summary_keeps_status_counts_and_duration_together() {
     for (status, suffix) in [
         (Status::Pass, ""),
         (Status::Fail, " · 1 failed"),
-        (Status::Error, " · 1 errors"),
+        (Status::Error, " · 1 error"),
     ] {
         report.overall = status;
         report.results[0].status = status;
         let text = terminal::render_outcome(&report, 2345, false);
         assert_eq!(
             text.lines().next().unwrap(),
-            format!("{} · 1 rules{suffix} · 2.3 s · report 1", status.label())
+            format!("{} · 1 rule{suffix} · 2.3 s · report 1", status.label())
         );
         assert_eq!(
             text.lines()
-                .filter(|line| line.contains(" · 1 rules"))
+                .filter(|line| line.contains(" · 1 rule"))
                 .count(),
             1
         );

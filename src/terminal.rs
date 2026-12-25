@@ -1,6 +1,6 @@
 use crate::{
     git_snapshot::Changes,
-    report::{Report, Status},
+    report::{Report, Status, counted},
 };
 use std::{fmt::Write as _, io::IsTerminal};
 
@@ -43,7 +43,7 @@ pub fn render_help(text: &str, color: bool) -> String {
         output = output.replace(heading, &paint(heading, Tone::Heading, true));
     }
     for phrase in [
-        "init", "sync", "trust", "run", "status", "publish", "register", "help",
+        "init", "sync", "trust", "run", "status", "publish", "register", "record", "help",
     ] {
         output = output.replace(
             &format!("  {phrase}"),
@@ -584,12 +584,12 @@ pub fn render_outcome(report: &Report, elapsed_ms: u64, color: bool) -> String {
             .iter()
             .filter(|r| r.status == Status::Cancelled)
             .count();
-        let mut summary = format!("{count} rules");
+        let mut summary = counted(count, "rule");
         if failed > 0 {
             _ = write!(summary, " · {failed} failed");
         }
         if errors > 0 {
-            _ = write!(summary, " · {errors} errors");
+            _ = write!(summary, " · {}", counted(errors, "error"));
         }
         if cancelled > 0 {
             _ = write!(summary, " · {cancelled} cancelled");
@@ -630,10 +630,7 @@ fn failure_summary(report: &Report, color: bool) -> String {
     let names = report.plan.display_names();
     let mut text = format!(
         "\n{} prevented success · first: {} · {}\n",
-        match failures.len() {
-            1 => "1 rule".to_owned(),
-            n => format!("{n} rules"),
-        },
+        counted(failures.len(), "rule"),
         clean(names.get(&first.id).unwrap_or(&first.id)),
         status(first.status, color)
     );
@@ -736,9 +733,9 @@ fn write_context_details(text: &mut String, plan: &crate::planner::Plan) {
     for scope in &plan.context.scopes {
         _ = writeln!(
             text,
-            "Scope of {}: {} files · Content: {} bytes · Change set: {} bytes",
+            "Scope of {}: {} · Content: {} bytes · Change set: {} bytes",
             clean(&scope.review),
-            scope.files.len(),
+            counted(scope.files.len(), "file"),
             scope.content_bytes,
             scope.change_set_bytes
         );
