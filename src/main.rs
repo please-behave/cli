@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
-use clap::{CommandFactory, Parser, error::ErrorKind};
+use clap::{
+    CommandFactory, Parser,
+    error::{ContextKind, ContextValue, ErrorKind},
+};
 use please::{
     adapter::Configured,
     cli::{Cli, Fact, ProgressMode, Words},
@@ -503,6 +506,14 @@ fn execute(cli: Cli) -> Result<i32> {
         }
     }
 }
+/// A misplaced value can be the gateway address, which a public CI log must not show.
+fn hide_misplaced_values(error: &mut clap::Error) {
+    for kind in [ContextKind::InvalidArg, ContextKind::InvalidValue] {
+        if matches!(error.get(kind), Some(ContextValue::String(value)) if value.contains("://")) {
+            error.insert(kind, ContextValue::String("[redacted URL]".into()));
+        }
+    }
+}
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
     let no_color = args.iter().any(|arg| arg == "--no-color");
@@ -521,7 +532,7 @@ fn main() {
                 2
             }
         },
-        Err(error) => match error.kind() {
+        Err(mut error) => match error.kind() {
             ErrorKind::DisplayHelp => {
                 print!(
                     "{}",
@@ -558,6 +569,7 @@ fn main() {
                 error.exit_code()
             }
             _ => {
+                hide_misplaced_values(&mut error);
                 eprint!("{error}");
                 error.exit_code()
             }

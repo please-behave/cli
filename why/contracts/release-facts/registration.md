@@ -10,8 +10,7 @@ of `please publish`. Delivery requires a gateway origin. `[publish]` can
 override the repository identity derived from the network Git origin.
 Delivery uses GitHub OIDC and requires `id-token: write`. The identity used for
 registration must be a normalized Git host and path that the gateway accepts.
-Redirects are disabled. Errors omit credentials, response bodies and URL details
-beyond the origin.
+Redirects are disabled. Errors omit credentials, response bodies and the gateway address.
 The CLI uses the lowercase repository identity as the source
 for each rule and set before computing any rule digest. The gateway requires the source to match
 the workflow's repository.

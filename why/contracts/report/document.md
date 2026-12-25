@@ -221,8 +221,8 @@ publication requires a new run to capture matching metadata.
 the flag is absent, from `PLEASE_GATEWAY_URL`. Automatic delivery reads
 `PLEASE_GATEWAY_URL`. The value must be an HTTP or HTTPS origin with an
 optional port and trailing slash. Credentials, paths other than `/`, queries
-and fragments are invalid. Diagnostics never include credentials or any
-part of the URL beyond the origin.
+and fragments are invalid. Output, diagnostics and saved reports never include
+credentials or any part of the gateway address.
 
 Delivery uses a single POST to `/v1/attestations` with bearer authorization.
 Automatic delivery reads the key from `PLEASE_GATEWAY_KEY`. The key stays

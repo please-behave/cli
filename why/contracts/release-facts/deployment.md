@@ -35,4 +35,4 @@ Invalid arguments, missing configuration or credentials, invalid receipts,
 gateway rejection and transport failures exit 2. Gateway rejection and transport
 failure have distinct diagnostics that end with the
 [diagnostic suffix](record.md#diagnostic-suffix). The command follows no redirects and
-diagnostics omit credentials, response bodies and URL details beyond the origin.
+diagnostics omit credentials, response bodies and the gateway address.

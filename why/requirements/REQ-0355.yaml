@@ -7,7 +7,7 @@ description: >-
   The register command must also offer a dry run that prepares the same
   registration documents without a gateway origin, authentication or delivery.
   Both modes must honor the publish.repository override. Delivery must never
-  follow redirects or expose credentials or URL details beyond the origin in
+  follow redirects or expose credentials or any part of the gateway address in
   diagnostics.
 rationale: >-
   Rule owners control when they submit source metadata and where they send it.

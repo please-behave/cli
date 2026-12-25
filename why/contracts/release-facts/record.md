@@ -31,7 +31,7 @@ or credentials, gateway rejection and transport failures also exit 2.
 Gateway rejections and transport failures have distinct diagnostics that end
 with the [diagnostic suffix](#diagnostic-suffix). The
 command follows no redirects and diagnostics omit credentials, response
-bodies and URL details beyond the origin.
+bodies and the gateway address.
 
 ## Diagnostic suffix
 

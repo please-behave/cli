@@ -2557,6 +2557,52 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
         );
         assert_no_request(&listener);
     }
+
+    // @verifies REQ-0345: neither the run, its saved report nor its details name an unreachable gateway.
+    support::write(
+        root,
+        ".please/config.toml",
+        &format!("{config}\nrun_at = ['pre-push']\n"),
+    );
+    let port = listener.local_addr().unwrap().port().to_string();
+    drop(listener);
+    let run = invoke("pre-push")
+        .env("PLEASE_GATEWAY_URL", format!("http://localhost:{port}"))
+        .env(KEY_NAME, KEY)
+        .output()
+        .unwrap();
+    assert_output(&run, 1, "the connection was refused");
+    let details = cli(root, &["status", "--details"], None);
+    let mut texts = vec![
+        String::from_utf8([run.stdout, run.stderr].concat()).unwrap(),
+        String::from_utf8([details.stdout, details.stderr].concat()).unwrap(),
+    ];
+    for entry in fs::read_dir(root.join(".please/reports")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
+            texts.push(fs::read_to_string(path).unwrap());
+        }
+    }
+    assert!(texts.len() > 2);
+    for text in texts {
+        assert!(!text.contains(&format!("localhost:{port}")), "{text}");
+    }
+}
+
+#[test]
+// @verifies REQ-0345: a misplaced address is not echoed by the argument parser.
+fn argument_errors_do_not_disclose_the_gateway_address() {
+    let root = tempfile::tempdir().unwrap();
+    let url = "https://gateway.example.invalid";
+    let dry_run = format!("--dry-run={url}");
+    for args in [["publish", url], ["register", &dry_run]] {
+        let output = cli(root.path(), &args, None);
+        assert_output(&output, 2, "[redacted URL]");
+        assert!(!stderr_of(&output).contains("gateway.example.invalid"));
+    }
 }
 
 #[test]
@@ -3244,8 +3290,10 @@ fn diagnostics_fall_back_to_the_codes_of_the_cli() {
             );
         }
     }
-    let url = gateway_url(&listener);
+    let port = listener.local_addr().unwrap().port().to_string();
+    let url = format!("http://localhost:{port}");
     drop(listener);
+    // @verifies REQ-0345, REQ-0355, REQ-0365, REQ-0369: a failed connection never discloses the gateway address.
     for command in gateway_commands() {
         let output = mock_delivery(command.root.path(), &command.args, &url);
         let stderr = stderr_of(&output);
@@ -3257,7 +3305,9 @@ fn diagnostics_fall_back_to_the_codes_of_the_cli() {
             "{stderr}"
         );
         assert!(
-            !stderr.contains("request_id") && !stderr.contains(&url),
+            !stderr.contains("request_id")
+                && !stderr.contains("localhost")
+                && !stderr.contains(&port),
             "{stderr}"
         );
     }

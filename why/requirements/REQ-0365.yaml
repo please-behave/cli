@@ -6,8 +6,8 @@ description: >-
   fact from the gateway receipt. Recorded and already known facts succeed.
   Conflicts, invalid input, invalid receipts, gateway rejection and delivery
   failures exit with an error. Diagnostics must distinguish gateway rejection
-  from transport failure and omit credentials, response bodies and URL details
-  beyond the origin. Delivery must never follow redirects.
+  from transport failure and omit credentials, response bodies and the
+  gateway address. Delivery must never follow redirects.
 rationale: >-
   Release workflows can retry delivery and identify a conflict with the
   preserved record or a technical failure.

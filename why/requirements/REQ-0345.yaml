@@ -8,11 +8,13 @@ description: >-
   gateway origin from `--gateway-url` when supplied and otherwise from
   `PLEASE_GATEWAY_URL`. It must reject a missing origin or any value other
   than an HTTP or HTTPS origin without credentials, a query, a fragment or
-  a path other than `/` before making a request. Diagnostics may include
-  at most the origin and must never disclose credentials.
+  a path other than `/` before making a request. Output, diagnostics
+  and saved reports must never disclose credentials or any part of the
+  gateway address.
 rationale: >-
   Projects need to control when they share evidence and handle delivery
   separately from governance. The gateway address belongs to the invocation
-  environment.
+  environment. The CI logs of a public repository are public, and its gateway
+  may not be.
 decisions:
   - DEC-0033
