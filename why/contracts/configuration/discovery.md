@@ -28,11 +28,11 @@ its own `ruleset.yaml` beside its definition. Discovery does not recurse into
 support files or read other tool configuration as governance documents.
 
 Explicit Git imports select source directories under the
-[external Rule Set reference](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md).
+[external Rule Set reference](https://github.com/please-behave/docs/blob/main/src/guides/share-rules.md).
 Each selected directory defines exactly one Rule Set in its `ruleset.toml`,
 with optional named adapter profiles in `adapters/*.toml` beside it. Named
 profile packages follow the
-[independent adapter profile import reference](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md#independent-profile-packages).
+[independent adapter profile import reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#imports).
 Imports do not extend local discovery.
 
 ## Document headers

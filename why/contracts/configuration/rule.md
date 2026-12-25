@@ -22,8 +22,8 @@ optional field is not an explicit null configuration value.
 
 The check and review table structures participate in the same configuration API.
 Their command, resource, prompt, adapter profile, trigger and context semantics are defined
-by the [check reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#add-a-check) and
-[review reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#add-a-review). Structural schema
+by the [check reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#checks) and
+[review reference](https://github.com/please-behave/docs/blob/main/src/configuration.md#reviews). Structural schema
 validation alone does not validate a command grammar, file path, trigger or evidence.
 Checks and reviews share the trigger grammar. A check's trigger selects it only at
 `pre-commit`, `commit-msg` and `pre-push` and never limits its run context; the

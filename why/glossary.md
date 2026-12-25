@@ -168,4 +168,4 @@ An external source is a Git repository, pinned to a revision, from which a
 project imports [rule sets](#rule-set) or [adapter profiles](#adapter-profile) instead of
 defining them locally. This lets several projects share the same governance.
 Imports are fetched on `please sync` and verified before use. See
-[external rule sets](https://github.com/please-behave/docs/blob/main/src/external-rule-sets.md).
+[external rule sets](https://github.com/please-behave/docs/blob/main/src/guides/share-rules.md).

@@ -149,7 +149,10 @@ For GitHub Actions integration, see
 The [published documentation](https://github.com/please-behave/docs) covers
 configuration, running rules, Git hooks, adapters, external Rule Sets and the
 examples. The [CLI chapter](https://github.com/please-behave/docs/blob/main/src/cli.md)
-is the starting point.
+lists the commands. Guides with examples cover
+[connecting a repository](https://github.com/please-behave/docs/blob/main/src/guides/connect-a-repository.md),
+[sharing rules](https://github.com/please-behave/docs/blob/main/src/guides/share-rules.md) and
+[recording releases and deployments](https://github.com/please-behave/docs/blob/main/src/guides/record-releases-and-deployments.md).
 
 ## Build locally
 
