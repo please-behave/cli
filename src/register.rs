@@ -402,6 +402,11 @@ fn committed_text(
 ) -> Result<String> {
     let path_key = rule_digest::portable_path(path)?;
     let changed = || format!("{} differs from the current commit", path.display());
+    ensure!(
+        tree.contains_key(path_key.as_str()) || root.join(path).symlink_metadata().is_ok(),
+        "{} is missing",
+        path.display()
+    );
     let (mode, oid) = tree.get(path_key.as_str()).with_context(changed)?;
     ensure!(matches!(*mode, "100644" | "100755"), "{}", changed());
     let full = config::source_path(root, path).with_context(changed)?;

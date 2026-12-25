@@ -1917,7 +1917,7 @@ fn rejects_missing_rule_set_version_and_knowledge_before_sending() {
     assert_output(
         &invoke(),
         2,
-        "Rule Set local requires a committed ruleset.yaml",
+        "requires a committed ruleset.yaml: .please/rulesets/local/ruleset.yaml is missing",
     );
     assert_no_request(&listener);
 
@@ -2091,7 +2091,7 @@ fn rejects_missing_metadata_and_changes_before_sending() {
     assert_output(
         &invoke(),
         2,
-        "rule review-fixture requires a committed rule.yaml",
+        &format!("requires a committed rule.yaml: {REVIEW_DIRECTORY}/rule.yaml is missing"),
     );
     assert_no_request(&listener);
 }

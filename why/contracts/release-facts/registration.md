@@ -42,7 +42,8 @@ Both modes validate each parsed knowledge document against its
 [rule or Rule Set knowledge schema](../rule-knowledge/README.md) before any
 delivery. An invalid document exits with status 1 and reports the file path,
 rule or set ID, field and reason. Field locations use JSON Pointers, with
-`<root>` for whole-document errors.
+`<root>` for whole-document errors. A document that is missing or differs
+from the current commit exits with status 2.
 
 The command sends the commit and all prepared rules once, in repository-relative
 directory order, using the [gateway registration contract](https://github.com/please-behave/gateway/blob/main/why/contracts/ingest/rule-registration.md).
