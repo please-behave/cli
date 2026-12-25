@@ -170,12 +170,29 @@ pub fn gateway_url(flag: Option<String>) -> Result<String> {
         .context("provide --gateway-url <URL> or set PLEASE_GATEWAY_URL")
 }
 
+/// What the gateway did with an attestation it accepted (why:DEC-0078).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    PassedOn,
+    Kept,
+}
+
+impl Delivery {
+    #[must_use]
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::PassedOn => "Attestation accepted.",
+            Self::Kept => "Attestation accepted. The gateway passes it on to the ledger later.",
+        }
+    }
+}
+
 pub fn send_run(
     root: &Path,
     settings: &PublishSettings,
     report: &Report,
     run_id: Option<&str>,
-) -> Result<()> {
+) -> Result<Delivery> {
     let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
     let repository = gateway::repository(root, settings)?;
     let (agent, context) = (agent(), context());
@@ -285,7 +302,7 @@ pub fn send_push(
         "push record",
     )?;
     let status = response.status().as_u16();
-    if status == 201 {
+    if matches!(status, 201 | 202) {
         return Ok(());
     }
     Err(gateway::Exchange::of(&response).failure(&format!(
@@ -346,7 +363,7 @@ fn git(root: &Path, arguments: &[&str]) -> Result<crate::process::Output> {
     Ok(output)
 }
 
-pub fn send(root: &Path, gateway_url: &str) -> Result<()> {
+pub fn send(root: &Path, gateway_url: &str) -> Result<Delivery> {
     send_with_authorization(
         root,
         gateway_url,
@@ -362,7 +379,7 @@ pub(crate) fn send_with_authorization(
     agent: Option<&str>,
     context: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
-) -> Result<()> {
+) -> Result<Delivery> {
     let endpoint = gateway::endpoint(gateway_url, "/v1/attestations")?;
     git_snapshot::require_root(root)?;
     let settings = match gateway::settings(root) {
@@ -439,13 +456,14 @@ fn deliver(
     declared: Declared,
     run_id: Option<&str>,
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
-) -> Result<()> {
+) -> Result<Delivery> {
     let body = serde_json::to_vec(&attestation(report, repository, declared, run_id)?)?;
     let authorization = authorize(&endpoint)?;
 
     let response = gateway::post(endpoint, authorization, &body, "attestation")?;
     let sentence = match response.status().as_u16() {
-        201 => return Ok(()),
+        201 => return Ok(Delivery::PassedOn),
+        202 => return Ok(Delivery::Kept),
         401 | 403 => "attestation gateway rejected the API credentials".to_owned(),
         429 => "attestation gateway rate limit exceeded".to_owned(),
         400 | 413 => "attestation gateway rejected the attestation document".to_owned(),

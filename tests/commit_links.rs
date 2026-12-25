@@ -737,4 +737,13 @@ fn reporting_hooks_stay_offline_and_delivery_never_blocks_the_push() {
     clone.ok(&["push", "-q", "origin", "main:refs/heads/copy"]);
     assert!(clone.log().lines().any(|line| line == "pre-push"));
     assert_eq!(gateway.take(), []);
+
+    gateway.status.store(202, Ordering::SeqCst);
+    clone.unverified("kept by the gateway");
+    let output = clone.git(&["push", "-q"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(gateway.pushes().len(), 1);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("push record"), "{stderr}");
+    assert!(!stderr.contains("accepted"), "{stderr}");
 }

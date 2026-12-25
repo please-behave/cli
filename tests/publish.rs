@@ -168,7 +168,7 @@ fn mock_delivery(root: &Path, command: &[&str], url: &str) -> Output {
     let result = match command {
         Words::Publish { .. } => {
             crate::publish::send_with_authorization(&root, url, None, None, authorize)
-                .map(|()| "Attestation accepted.")
+                .map(crate::publish::Delivery::message)
         }
         Words::Register { .. } => crate::register::send_with_authorization(
             &root,
@@ -503,6 +503,7 @@ fn release_errors_use_publish_exit_codes() {
 
     for (status, receipt, message) in [
         (201, r#"{"outcome":"unchanged"}"#, "invalid receipt"),
+        (202, r#"{"outcome":"created"}"#, "HTTP 202"),
         (409, KEY, "invalid receipt"),
         (302, KEY, "HTTP 302"),
         (503, KEY, "HTTP 503"),
@@ -787,6 +788,7 @@ fn deployment_errors_use_gateway_exit_codes() {
         ),
         (200, "", "invalid receipt"),
         (200, oversized.as_str(), "invalid receipt"),
+        (202, r#"{"outcome":"created"}"#, "HTTP 202"),
         (400, KEY, "rejected the deployment document"),
         (302, KEY, "HTTP 302"),
         (503, KEY, "HTTP 503"),
@@ -2183,6 +2185,7 @@ fn registration_errors_do_not_expose_credentials_or_follow_redirects() {
     for (status, message) in [
         (400, "rejected the registration document"),
         (401, "rejected the API credentials"),
+        (202, "registration gateway error (HTTP 202)"),
         (307, "registration gateway error (HTTP 307)"),
     ] {
         let (output, _) = registration_exchange(&listener, project, status, json!(KEY));
@@ -2208,6 +2211,15 @@ fn registration_errors_do_not_expose_credentials_or_follow_redirects() {
         2,
         "could not reach the registration gateway",
     );
+}
+
+fn assert_kept(output: &Output, url: &str) {
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    let text = String::from_utf8(text).unwrap();
+    let line = "Attestation accepted. The gateway passes it on to the ledger later.";
+    assert_eq!(text.matches(line).count(), 1, "{text}");
+    assert!(!text.contains("Warning"), "{text}");
+    assert!(!text.contains(url.trim_start_matches("http://")), "{text}");
 }
 
 fn assert_output(output: &Output, code: i32, message: &str) {
@@ -2334,7 +2346,7 @@ fn publishes_with_environment_origin_and_flag_precedence() {
 }
 
 #[test]
-// @verifies REQ-0370, REQ-0371, REQ-0346, REQ-0348, REQ-0162: selected hook points deliver their own results and keep the key out of checks.
+// @verifies REQ-0370, REQ-0371, REQ-0346, REQ-0348, REQ-0162, REQ-0350: selected hook points deliver their own results and keep the key out of checks.
 fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
     let listener = listen();
     let project = fixture(Some("Fixture.Example/Owner/Repo"));
@@ -2397,8 +2409,17 @@ fn delivers_selected_hook_runs_and_allows_explicit_redelivery() {
             assert!(document.get("commit").is_none());
         }
 
-        let (output, repeated) = exchange(&listener, root, 201);
+        let mut kept = cli_command(root, &["run", "--at", point]);
+        kept.env("PLEASE_GATEWAY_URL", &url)
+            .env("PLEASE_AGENT", "fixture-agent")
+            .env("PLEASE_CONTEXT", "linux-x86_64");
+        let (output, _) = exchange_command(&listener, kept, 202, "/v1/attestations", |_| vec![]);
+        assert_output(&output, expected_code, verdict);
+        assert_kept(&output, &url);
+
+        let (output, repeated) = exchange(&listener, root, 202);
         assert_output(&output, 0, "Attestation accepted");
+        assert_kept(&output, &url);
         let mut expected = document;
         expected.as_object_mut().unwrap().remove("agent");
         expected.as_object_mut().unwrap().remove("context");

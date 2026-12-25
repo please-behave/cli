@@ -237,16 +237,21 @@ missing or empty, the error names the variable and the workflow permission
 Neither the workflow request credential nor the returned token is exposed
 in diagnostics or logs.
 
-Delivery succeeds on HTTP 201 and reports credential rejection, rate
-limiting, document rejection, other gateway responses and transport failures
-distinctly, each ending with the
-[diagnostic suffix](../release-facts/record.md#diagnostic-suffix). A request
-without a response names its cause before the suffix, such as a refused
-connection, a rejected TLS certificate or a timeout, and never echoes the
-underlying error text. Both paths preserve the report and its verdict and follow no
-redirects. Automatic delivery uses a 30-second timeout per request and
-never retries. A missing origin or credential, a rejected request or a
-transport failure produces a warning and preserves the run's exit status.
+Delivery succeeds on HTTP 201 and on HTTP 202, with which the gateway accepts
+an attestation that it passes on to the ledger later
+([why:DEC-0078](https://github.com/please-behave/why/blob/main/why/decisions/DEC-0078.yaml)).
+For 202, explicit publication says so instead of its usual message, and
+automatic delivery prints it as one line on standard error. Neither is a
+warning or claims that the ledger stored the attestation. Delivery reports
+credential rejection, rate limiting, document rejection, other gateway
+responses and transport failures distinctly, each ending with the [diagnostic
+suffix](../release-facts/record.md#diagnostic-suffix). A request without a
+response names its cause before the suffix, such as a refused connection, a
+rejected TLS certificate or a timeout, and never echoes the underlying error
+text. Both paths preserve the report and its verdict and follow no redirects.
+Automatic delivery uses a 30-second timeout per request and never retries. A
+missing origin or credential, a rejected request or a transport failure
+produces a warning and preserves the run's exit status.
 
 ## Linking hook runs to commits
 

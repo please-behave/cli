@@ -151,7 +151,7 @@ fn delivers_oidc_repository_and_rule_identity_with_a_matching_digest() {
             register::send_with_authorization(&root, Some(url), |_| {}, authorize)
         });
         let attestation = exchange("/v1/attestations", 201, |url| {
-            publish::send_with_authorization(&root, url, None, None, authorize)
+            publish::send_with_authorization(&root, url, None, None, authorize).map(|_| ())
         });
         let registered = &registration["rules"][0];
         let published = &attestation["results"][0]["rule"];

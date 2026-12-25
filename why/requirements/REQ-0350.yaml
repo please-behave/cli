@@ -2,11 +2,13 @@ id: REQ-0350
 name: Publish Exit Status Reports Delivery
 area: reporting
 description: >-
-  Please publish must exit successfully only on gateway acceptance and
+  Please publish must exit successfully only on gateway acceptance,
+  also when the gateway passes the attestation on later, and
   distinguish credential rejection, rate limiting, invalid documents, gateway
   errors and transport failures in its diagnostics.
 rationale: >-
   Workflows need an independent exit status and enough detail to diagnose a
   failed delivery.
 decisions:
+  - why:DEC-0078
   - DEC-0033

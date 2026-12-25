@@ -13,7 +13,8 @@ description: >-
   commits. truncated must be true when more commits or references were
   outgoing than the record carries. A push without outgoing commits sends
   nothing. Delivery uses the gateway origin, API key and timeout of automatic
-  attestation delivery, makes one attempt, and a failure must only warn and
+  attestation delivery, makes one attempt, treats 202 like 201 and stays silent on
+  both, and a failure must only warn and
   never block the push.
 rationale: >-
   The push decides which commits matter, so one record per push links the
@@ -21,3 +22,4 @@ rationale: >-
   push and a rebase.
 decisions:
   - why:DEC-0068
+  - why:DEC-0078

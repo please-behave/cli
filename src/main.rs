@@ -6,7 +6,9 @@ use clap::{
 use please::{
     adapter::Configured,
     cli::{Cli, Fact, ProgressMode, Words},
-    config, git_snapshot, report,
+    config, git_snapshot,
+    publish::Delivery,
+    report,
     terminal::{self, Tone},
 };
 use std::{
@@ -210,10 +212,14 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
         "{}",
         terminal::render_outcome(&report, report::milliseconds(started.elapsed()), color)
     );
-    if let Some(settings) = publish.filter(|settings| settings.run_at.contains(&report.plan.at))
-        && let Err(error) = please::publish::send_run(root, &settings, &report, run_id.as_deref())
-    {
-        hook_warning("deliver run attestation", &error, progress_color);
+    if let Some(settings) = publish.filter(|settings| settings.run_at.contains(&report.plan.at)) {
+        match please::publish::send_run(root, &settings, &report, run_id.as_deref()) {
+            Ok(Delivery::PassedOn) => {}
+            Ok(kept @ Delivery::Kept) => {
+                let _ = writeln!(std::io::stderr().lock(), "{}", kept.message());
+            }
+            Err(error) => hook_warning("deliver run attestation", &error, progress_color),
+        }
     }
     let code = report.overall.exit_code();
     // Only a push that verification lets through sends its commits out.
@@ -428,10 +434,11 @@ fn execute(cli: Cli) -> Result<i32> {
             report: selected,
         } => status(&root, details, selected, color, cli.no_color),
         Words::Publish { gateway_url } => {
-            please::publish::send(&root, &please::publish::gateway_url(gateway_url)?)?;
+            let delivery =
+                please::publish::send(&root, &please::publish::gateway_url(gateway_url)?)?;
             println!(
                 "{}",
-                terminal::paint("Attestation accepted.", Tone::Success, color)
+                terminal::paint(delivery.message(), Tone::Success, color)
             );
             Ok(0)
         }
