@@ -534,6 +534,15 @@ fn init_exact_paths_and_repeated_initialization_rejected() {
     ] {
         assert!(path(root, file).is_file(), "{file}");
     }
+    for file in [
+        "config.toml",
+        "rules/checks/always-ok/rule.toml",
+        "rules/checks/deliberately-failing/rule.toml",
+        "rules/reviews/product-consistency/rule.toml",
+    ] {
+        let text = fs::read_to_string(path(root, file)).unwrap();
+        assert!(!text.contains("[]"), "{file}: {text}");
+    }
     // @verifies REQ-0288: the README describes the project directory and links to the published guide.
     let readme = fs::read_to_string(path(root, "README.md")).unwrap();
     for expected in [

@@ -236,8 +236,12 @@ fn prepare_one<'a>(
 }
 
 fn parse(text: &str) -> Result<Value> {
-    let mut document: toml::Table =
-        toml::from_str(text).map_err(|error| anyhow!("invalid TOML: {}", error.message()))?;
+    let mut document: toml::Table = toml::from_str(text).map_err(|error| {
+        anyhow!(
+            "invalid TOML: {}",
+            crate::discovery::syntax_problem(text, &error)
+        )
+    })?;
     ensure!(
         matches!(document.get("format"), Some(toml::Value::Integer(2))),
         "format must be the integer 2"

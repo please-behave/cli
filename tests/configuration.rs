@@ -1917,6 +1917,32 @@ fn rejects_old_layout_with_migration_hint() {
 }
 
 #[test]
+fn duplicate_keys_are_named_with_their_line_and_a_remedy() {
+    // @verifies REQ-0284: duplicate keys are rejected.
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "--quiet"]);
+    support::init_fixture(root.path());
+    for (text, expected) in [
+        (
+            "imports = []\n\n[[imports]]\ngit = 'x'\n",
+            "duplicate key \"imports\" in line 6; remove its earlier definition, such as `imports = []`, and keep [[imports]]",
+        ),
+        (
+            "project = 'Again'\n",
+            "duplicate key \"project\" in line 4; define it only once",
+        ),
+    ] {
+        fs::write(
+            root.path().join(".please/config.toml"),
+            format!("kind = 'please-behave/project'\nformat = 2\nproject = 'Example'\n{text}"),
+        )
+        .unwrap();
+        let error = error(root.path());
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn format_two_reports_invalid_headers_at_the_document() {
     // @verifies REQ-0284, REQ-0331
     let root = tempfile::tempdir().unwrap();

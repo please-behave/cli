@@ -4,11 +4,28 @@ use crate::{
         self, Config, ContextSettings, Execution, ExecutionPoints, ReportSettings, ReviewSettings,
         RuleDefinition, source_path,
     },
-    discovery::format_two,
+    discovery::{Document, format_two},
     limits::MAX_DISPLAY_FILES,
 };
 use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, fs, path::Path};
+
+/// Drop empty lists and tables: TOML rejects the first `[[imports]]` a user adds after `imports = []`.
+fn starter_document<T: Document + serde::Serialize>(value: &T) -> Result<String> {
+    let document = format_two(value)?;
+    let tables: Vec<_> = document
+        .split("\n\n")
+        .map(|table| {
+            table
+                .lines()
+                .filter(|line| !line.ends_with(" = []"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .filter(|table| !table.starts_with('[') || table.contains('\n'))
+        .collect();
+    Ok(tables.join("\n\n") + "\n")
+}
 
 /// Initialize configuration only when the configuration directory is absent.
 pub fn init(root: &Path) -> Result<usize> {
@@ -74,7 +91,7 @@ pub fn init(root: &Path) -> Result<usize> {
         )
     };
     let check = |id: &str, description: &str, enabled: bool| -> Result<String> {
-        format_two(&RuleDefinition {
+        starter_document(&RuleDefinition {
             id: id.into(),
             version: None,
             depends_on: None,
@@ -119,12 +136,12 @@ pub fn init(root: &Path) -> Result<usize> {
         }),
     };
     let files = [
-        ("config.toml".into(), format_two(&config)?),
+        ("config.toml".into(), starter_document(&config)?),
         ("rules/checks/always-ok/rule.toml".into(), check("always-ok", "Example deterministic pass", true)?),
         (format!("rules/checks/always-ok/{entrypoint}"), pass.into()),
         ("rules/checks/deliberately-failing/rule.toml".into(), check("deliberately-failing", "Disabled example demonstrating failure", false)?),
         (format!("rules/checks/deliberately-failing/{entrypoint}"), fail.into()),
-        ("rules/reviews/product-consistency/rule.toml".into(), format_two(&review)?),
+        ("rules/reviews/product-consistency/rule.toml".into(), starter_document(&review)?),
         ("rules/reviews/product-consistency/prompt.md".into(), "Evaluate the current working files against documented expectations. Cite concrete file paths and lines. Report uncertainty as ERROR, grounded contradictions as FAIL, and PASS only with evidence. Customize before enabling.\n".into()),
         ("reports/.gitignore".into(), "*\n!.gitignore\n".into()),
         (

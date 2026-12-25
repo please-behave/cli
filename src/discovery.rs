@@ -382,9 +382,32 @@ pub(crate) fn document<T: Document>(root: &Path, path: &Path) -> Result<T> {
     parse_document(&read_document(root, path)?, path)
 }
 
+/// The parser reports a duplicate key without naming it.
+pub(crate) fn syntax_problem(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message();
+    let Some(span) = error.span().filter(|_| message == "duplicate key") else {
+        return message.to_owned();
+    };
+    let (Some(key), Some(before)) = (text.get(span.clone()), text.get(..span.start)) else {
+        return message.to_owned();
+    };
+    let line = before.matches('\n').count() + 1;
+    let advice = if before.ends_with("[[") {
+        format!("remove its earlier definition, such as `{key} = []`, and keep [[{key}]]")
+    } else {
+        "define it only once".to_owned()
+    };
+    format!("duplicate key {key:?} in line {line}; {advice}")
+}
+
 pub(crate) fn parse_document<T: Document>(text: &str, path: &Path) -> Result<T> {
-    let mut document = toml::de::DeTable::parse(text)
-        .map_err(|error| anyhow::anyhow!("invalid {}: {}", path.display(), error.message()))?;
+    let mut document = toml::de::DeTable::parse(text).map_err(|error| {
+        anyhow::anyhow!(
+            "invalid {}: {}",
+            path.display(),
+            syntax_problem(text, &error)
+        )
+    })?;
     let table = document.get_mut();
     let kind = table.remove("kind");
     let format = table.remove("format");

@@ -139,7 +139,7 @@ Deployment delivery takes the subject repository from its required
 
 Each top-level `[[targets]]` entry declares a deployment target owned by the
 repository. The list defaults to empty and allows up to 100 entries. Replace
-the initial `targets = []` line when adding the first entry. A name
+an empty `targets = []` line when adding the first entry. A name
 contains 1 to 64 ASCII characters. It starts with a letter or digit and may
 continue with letters, digits, dots, underscores or hyphens. Names are case
 sensitive. An optional description contains 1 to 512 Unicode characters and

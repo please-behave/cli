@@ -2543,12 +2543,11 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
     );
     assert_output(&output, 1, "attestation gateway rate limit exceeded");
 
-    let config = config.replace("custom = []", "custom = ['release']");
     for point in ["check", "release", "post-commit"] {
         support::write(
             root,
             ".please/config.toml",
-            &format!("{config}\nrun_at = ['{point}']\n"),
+            &format!("{config}\nrun_at = ['{point}']\n[execution_points]\ncustom = ['release']\n"),
         );
         let output = invoke("pre-push").env(KEY_NAME, KEY).output().unwrap();
         assert_output(
@@ -2814,10 +2813,8 @@ fn publishes_versioned_import_metadata_with_the_original_run_ids() {
     );
     let file_selector = format!("file://{}", remote.path().display());
     let config_path = project.join(".please/config.toml");
-    let mut config = fs::read_to_string(&config_path)
-        .unwrap()
-        .replace("\nimports = []\n", "\n")
-        .replace("\ncustom = []\n", "\ncustom = ['verify']\n");
+    let mut config = fs::read_to_string(&config_path).unwrap();
+    config.push_str("\n[execution_points]\ncustom = ['verify']\n");
     for selector in [SELECTOR, &file_selector] {
         support::trust_location(config_home.path(), selector);
         _ = writeln!(
