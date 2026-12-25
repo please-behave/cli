@@ -268,10 +268,10 @@ fn interpret(
     let status = match output.status.code() {
         Some(0) => Status::Pass,
         Some(1) => Status::Fail,
-        _ => anyhow::bail!(
-            "Adapter exited with status {}, not 0 or 1; {OUTPUT_HINT}",
-            output.status
-        ),
+        Some(code) => {
+            anyhow::bail!("Adapter exited with status {code}, not 0 or 1; {OUTPUT_HINT}")
+        }
+        None => anyhow::bail!("Adapter terminated by signal; {OUTPUT_HINT}"),
     };
     ensure!(
         !output.stdout.truncated,

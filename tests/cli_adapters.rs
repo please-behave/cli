@@ -78,6 +78,8 @@ if mode == 'malformed':
 if mode == 'nonzero':
     print('original-adapter-error', file=sys.stderr)
     sys.exit(7)
+if mode == 'signal':
+    os.kill(os.getpid(), 9)
 if mode == 'error':
     print('original-adapter-error', file=sys.stderr)
     sys.exit(2)
@@ -253,6 +255,7 @@ fn process_and_response_errors_never_pass_and_keep_original_output() {
     for mode in [
         "malformed",
         "nonzero",
+        "signal",
         "error",
         "structured-error",
         "timeout",
@@ -289,8 +292,12 @@ fn process_and_response_errors_never_pass_and_keep_original_output() {
             "nonzero" => {
                 assert_eq!(item.exit_code, Some(7));
                 assert!(output(&item.stderr).contains("original-adapter-error"));
-                assert!(item.reason.contains("please status --details"));
+                assert_eq!(
+                    item.reason,
+                    "Adapter exited with status 7, not 0 or 1; inspect captured output with please status --details"
+                );
             }
+            "signal" => assert!(item.reason.contains("Adapter terminated by signal;")),
             "error" => assert!(output(&item.stderr).contains("original-adapter-error")),
             "malformed" => assert!(output(&item.stdout).contains("original-adapter-output")),
             "structured-error" => {
