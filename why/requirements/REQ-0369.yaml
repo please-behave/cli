@@ -13,3 +13,4 @@ rationale: >-
   or a technical failure.
 decisions:
   - why:DEC-0061
+  - why:DEC-0076

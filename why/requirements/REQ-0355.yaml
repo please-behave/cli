@@ -13,3 +13,4 @@ rationale: >-
   Rule owners control when they submit source metadata and where they send it.
 decisions:
   - why:DEC-0040
+  - why:DEC-0076

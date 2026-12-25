@@ -245,7 +245,9 @@ pub(crate) fn load(root: &Path) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let directories = local_rule_directories(root)?;
     let source = (!directories.is_empty() || !sets.is_empty())
-        .then(|| repository_identity::for_local_rule(root, config.publish.as_ref()))
+        .then(|| {
+            repository_identity::for_delivery(root, &config.publish.clone().unwrap_or_default())
+        })
         .flatten();
     let index = source.is_some().then(|| rule_digest::files::index(root));
     let mut loaded = load_rules(

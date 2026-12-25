@@ -212,8 +212,8 @@ Git's fetch URL for `origin`. Derivation from the URL lowercases the hostname
 and removes the transport scheme, user information, port, URL query and
 fragment, surrounding path slashes and a terminal `.git`. SCP-style locations
 are supported. A local origin requires an override. Both delivery paths
-lowercase the host and path, including with an override. Runs configured for
-publication use that same identity for local rule metadata and its digest.
+lowercase the host and path, including with an override. Runs use that
+same identity for local rule metadata and its digest.
 If a saved report records a different source for a local rule, explicit
 publication requires a new run to capture matching metadata.
 

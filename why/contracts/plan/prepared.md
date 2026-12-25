@@ -31,11 +31,10 @@ selection and keep distinct import scopes and binding-qualified run-scoped IDs.
 
 Optional `rule_metadata` records the source-local `id` and the repository-relative
 rule directory `path` using slash separators. When available, `source` completes
-the global rule identity defined by why:DEC-0010. The source is the normalized
-network Git origin for a local Rule and the normalized configured Git selector
-for an imported Rule. With a `[publish]` table in the project configuration, a
-local Rule instead uses the same lowercase repository identity as delivery,
-including any `publish.repository` override. `version` records the rule owner's
+the global rule identity defined by why:DEC-0010. The source of a local Rule is
+the same lowercase repository identity as for delivery, including any
+`publish.repository` override. The source of an imported Rule is the normalized
+configured Git selector. `version` records the rule owner's
 declared string.
 `digest` records the canonical scheme 2 rule digest when it can be computed
 from the source definition, prompt, knowledge document and the tracked files

@@ -114,6 +114,9 @@ precedence over `PLEASE_GATEWAY_URL`. Automatic delivery uses
 `--gateway-url`. A `gateway_url` entry in this table is rejected as an
 unknown field.
 
+Without the table the defaults apply, as with an empty one: the repository
+identity comes from the remote `origin` and no hook run is delivered.
+
 The optional `run_at` array defaults to empty. It accepts `pre-commit`,
 `commit-msg` and `pre-push`. Any other execution point is a configuration
 error. Use `please publish` to deliver reports from those points.

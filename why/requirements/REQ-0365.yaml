@@ -13,3 +13,4 @@ rationale: >-
   preserved record or a technical failure.
 decisions:
   - why:DEC-0059
+  - why:DEC-0076

@@ -543,11 +543,75 @@ fn release_errors_use_publish_exit_codes() {
         2,
         "could not reach the release fact gateway",
     );
-    support::write(root.path(), ".please/config.toml", "project = 'Fixture'\n");
+}
+
+#[test]
+// @verifies REQ-0345, REQ-0348: delivery needs no publish table and takes the lowercase identity from origin.
+fn delivery_commands_work_without_a_publish_table() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path();
+    let listener = listen();
+    git(project, &["init", "--quiet"]);
+    git(
+        project,
+        &["remote", "add", "origin", "git@example.org:Owner/Repo.git"],
+    );
+    support::init_fixture(project);
+    support::check(project, "local", &["check"], "exit 0\n");
+    support::commit_all(project);
+    run(project, 0);
+
+    let (output, document) = exchange(&listener, project, 201);
+    assert_output(&output, 0, "Attestation accepted.");
+    assert_eq!(document["repository"], "example.org/owner/repo");
+    let (output, document) = exchange_delivery(
+        &listener,
+        project,
+        201,
+        &["record", "release", "--version", "1.0"],
+        "/v1/facts/releases",
+        |_| br#"{"outcome":"created"}"#.to_vec(),
+    );
+    assert_output(&output, 0, "");
+    assert_eq!(document["repository"], "example.org/owner/repo");
+    let (output, _) = exchange_delivery(
+        &listener,
+        project,
+        201,
+        &[
+            "record",
+            "deployment",
+            "--target",
+            "production",
+            "--repository",
+            "example.org/owner/app",
+            "--version",
+            "1.0",
+        ],
+        "/v1/facts/deployments",
+        |_| br#"{"outcome":"created"}"#.to_vec(),
+    );
+    assert_output(&output, 0, "");
+
+    let rule = ".please/rules/checks/local";
+    support::write(
+        project,
+        &format!("{rule}/rule.toml"),
+        "id = 'local'\nversion = '1.0'\ndescription = 'Fixture'\nrun_at = ['check']\n[check]\ncommand = 'git --version'\n",
+    );
+    support::write(project, &format!("{rule}/rule.yaml"), KNOWLEDGE);
+    for starter in [
+        "checks/always-ok",
+        "checks/deliberately-failing",
+        "reviews/product-consistency",
+    ] {
+        fs::remove_dir_all(project.join(".please/rules").join(starter)).unwrap();
+    }
+    support::commit_all(project);
     assert_output(
-        &cli(root.path(), &args, Some(KEY)),
-        2,
-        "configure [publish]",
+        &cli(project, &["register", "--dry-run"], None),
+        0,
+        "Registration documents of commit ",
     );
 }
 
@@ -2558,7 +2622,7 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
         assert_no_request(&listener);
     }
 
-    // @verifies REQ-0345: neither the run, its saved report nor its details name an unreachable gateway.
+    // @verifies REQ-0345: neither the run, its saved report nor its details name an unreachable gateway (why:DEC-0076).
     support::write(
         root,
         ".please/config.toml",
@@ -2593,7 +2657,7 @@ fn warns_on_failed_hook_delivery_and_rejects_non_hook_points() {
 }
 
 #[test]
-// @verifies REQ-0345: a misplaced address is not echoed by the argument parser.
+// @verifies REQ-0345: a misplaced address is not echoed by the argument parser (why:DEC-0076).
 fn argument_errors_do_not_disclose_the_gateway_address() {
     let root = tempfile::tempdir().unwrap();
     let url = "https://gateway.example.invalid";
@@ -3293,7 +3357,7 @@ fn diagnostics_fall_back_to_the_codes_of_the_cli() {
     let port = listener.local_addr().unwrap().port().to_string();
     let url = format!("http://localhost:{port}");
     drop(listener);
-    // @verifies REQ-0345, REQ-0355, REQ-0365, REQ-0369: a failed connection never discloses the gateway address.
+    // @verifies REQ-0345, REQ-0355, REQ-0365, REQ-0369: a failed connection never discloses the gateway address (why:DEC-0076).
     for command in gateway_commands() {
         let output = mock_delivery(command.root.path(), &command.args, &url);
         let stderr = stderr_of(&output);

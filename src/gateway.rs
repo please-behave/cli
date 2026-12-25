@@ -51,10 +51,7 @@ pub(crate) fn project_config(root: &Path) -> Result<Config> {
 }
 
 pub(crate) fn settings_from(config: &Config) -> Result<PublishSettings> {
-    let settings = config
-        .publish
-        .clone()
-        .context("configure [publish] in .please/config.toml")?;
+    let settings = config.publish.clone().unwrap_or_default();
     settings.validate()?;
     Ok(settings)
 }

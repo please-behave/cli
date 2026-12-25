@@ -7,13 +7,6 @@ pub(crate) fn for_delivery(root: &Path, settings: &PublishSettings) -> Option<St
     Some(identity.to_lowercase())
 }
 
-pub(crate) fn for_local_rule(root: &Path, settings: Option<&PublishSettings>) -> Option<String> {
-    match settings {
-        Some(settings) => for_delivery(root, settings),
-        None => read_origin(root),
-    }
-}
-
 pub(crate) fn from_identity_or_remote(value: &str) -> Option<std::borrow::Cow<'_, str>> {
     if let Some((host, path)) = value.split_once('/')
         && let Ok(authority) = host.parse::<Authority>()

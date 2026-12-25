@@ -8,13 +8,17 @@ description: >-
   gateway origin from `--gateway-url` when supplied and otherwise from
   `PLEASE_GATEWAY_URL`. It must reject a missing origin or any value other
   than an HTTP or HTTPS origin without credentials, a query, a fragment or
-  a path other than `/` before making a request. Output, diagnostics
+  a path other than `/` before making a request. The publish, register and
+  record commands must work without a publish table in the project
+  configuration, with the same defaults as an empty table. Output, diagnostics
   and saved reports must never disclose credentials or any part of the
   gateway address.
 rationale: >-
   Projects need to control when they share evidence and handle delivery
-  separately from governance. The gateway address belongs to the invocation
+  separately from governance. Calling a delivery command already states the
+  intent to send, so a required empty table would protect nothing. The gateway address belongs to the invocation
   environment. The CI logs of a public repository are public, and its gateway
   may not be.
 decisions:
   - DEC-0033
+  - why:DEC-0076
