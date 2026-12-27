@@ -178,39 +178,38 @@ pub(crate) fn send_with_authorization(
         show(&validated_message(&head));
         return Ok(());
     };
-    let authorization = authorize(&endpoint)?;
+    let settings = config
+        .as_ref()
+        .and_then(|config| config.publish.clone())
+        .unwrap_or_default();
+    let outage = gateway::Outage::default();
+    let sender = gateway::Sender::new(
+        authorize(&endpoint)?,
+        &settings,
+        gateway::Repeat::WhenUnanswered,
+        &outage,
+    );
     let mut rules_failed = false;
     if !members.is_empty() {
-        let (receipt, exchange) = post(
-            endpoint,
-            authorization.clone(),
-            &rules_body,
-            MAX_RECEIPT_BYTES,
-        )?;
+        let (receipt, exchange) = post(&sender, &endpoint, &rules_body, MAX_RECEIPT_BYTES)?;
         rules_failed = report_rules(&members, receipt, &exchange, &mut show)?;
     }
     let mut sets_failed = false;
     if !sets.is_empty() {
         let endpoint = gateway::endpoint(gateway_url, "/v1/rule-set-registrations")?;
-        sets_failed = sets::send(
-            endpoint,
-            authorization.clone(),
-            &sets_body,
-            &sets,
-            &mut show,
-        )
-        .context("cannot register Rule Sets")?;
+        sets_failed = sets::send(&sender, &endpoint, &sets_body, &sets, &mut show)
+            .context("cannot register Rule Sets")?;
     }
     if let Some(body) = targets_body {
         let endpoint = gateway::endpoint(gateway_url, "/v1/target-registrations")?;
-        targets::send(endpoint, authorization.clone(), &body, targets, &mut show)
+        targets::send(&sender, &endpoint, &body, targets, &mut show)
             .context("cannot register deployment targets")?;
     }
     if !policies.is_empty() {
         let endpoint = gateway::endpoint(gateway_url, "/v1/policy-registrations")?;
         ensure!(
             !policies
-                .send(endpoint, authorization, &policy_body, &mut show)
+                .send(&sender, &endpoint, &policy_body, &mut show)
                 .context("cannot register policies")?,
             "one or more policy registrations failed"
         );
@@ -531,12 +530,12 @@ fn require_clean_inputs(
 }
 
 fn post<T: serde::de::DeserializeOwned>(
-    endpoint: Uri,
-    authorization: HeaderValue,
+    sender: &gateway::Sender<'_>,
+    endpoint: &Uri,
     body: &[u8],
     receipt_limit: u64,
 ) -> Result<(T, gateway::Exchange)> {
-    let response = gateway::post(endpoint, authorization, body, "registration")?;
+    let response = sender.post(endpoint, body, "registration")?;
     let exchange = gateway::Exchange::of(&response);
     let rejection = match response.status().as_u16() {
         200 => None,

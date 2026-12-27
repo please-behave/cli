@@ -138,6 +138,29 @@ changes a governed file and requires a new run before publication.
 Deployment delivery takes the subject repository from its required
 `--repository` argument. The authenticated sender identifies the target owner.
 
+### Repeating deliveries
+
+The optional `retry_seconds` is a whole number from 0 to 240 and defaults to 0,
+with which no request is repeated. It bridges the time in which the gateway
+cannot be reached, for example while its only instance is replaced.
+
+The time starts with the first failed request of a command and applies to all
+its deliveries together, both automatic and explicit. The pauses grow from half
+a second to five seconds. Each request keeps its own timeout, so a command can
+last longer than the configured time. The first failure prints one line on
+standard error.
+
+| Failure | Attestation, push record | Registration, release, deployment |
+| --- | --- | --- |
+| No connection | repeated | repeated |
+| Status 503 | repeated | repeated |
+| Status 404 or 502 without `X-Request-Id`, which a proxy sends in place of the gateway | repeated | repeated |
+| Status 504, a timeout or a broken connection | final | repeated |
+| Any other answer, a TLS failure | final | final |
+
+An attestation or push record that may have arrived is not sent again, because
+the gateway would count it as another one.
+
 ## Deployment targets
 
 Each top-level `[[targets]]` entry declares a deployment target owned by the

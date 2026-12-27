@@ -1,5 +1,5 @@
 use super::{INVALID_RECEIPT, committed_text, knowledge, post};
-use crate::{config, discovery, limits::MAX_METADATA_BYTES, rule_digest, rules};
+use crate::{config, discovery, gateway, limits::MAX_METADATA_BYTES, rule_digest, rules};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -7,7 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
-use ureq::http::{HeaderValue, Uri};
+use ureq::http::Uri;
 
 const MAX_BATCH_SETS: usize = 100;
 const MAX_MEMBER_POINTS: usize = 64;
@@ -251,13 +251,13 @@ enum Reason {
 }
 
 pub(super) fn send(
-    endpoint: Uri,
-    authorization: HeaderValue,
+    sender: &gateway::Sender<'_>,
+    endpoint: &Uri,
     body: &[u8],
     sets: &[Set<'_>],
     show: &mut impl FnMut(&str),
 ) -> Result<bool> {
-    let (receipt, exchange): (Receipt, _) = post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
+    let (receipt, exchange): (Receipt, _) = post(sender, endpoint, body, MAX_RECEIPT_BYTES)?;
     let invalid_receipt = || exchange.invalid_receipt(INVALID_RECEIPT);
     if receipt.outcomes.len() != sets.len() {
         return Err(invalid_receipt());

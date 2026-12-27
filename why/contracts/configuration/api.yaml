@@ -52,6 +52,7 @@ contracts:
       - REQ-0349
       - REQ-0366
       - REQ-0370
+      - REQ-0384
   - id: CON-0012
     name: Rule Definition
     document: rule.md

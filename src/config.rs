@@ -156,6 +156,9 @@ impl Default for ReviewSettings {
         }
     }
 }
+/// The GitHub OIDC token of a delivery is valid for five minutes.
+const MAX_RETRY_SECONDS: u64 = 240;
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishSettings {
@@ -163,6 +166,8 @@ pub struct PublishSettings {
     pub repository: Option<String>,
     #[serde(default)]
     pub run_at: Vec<String>,
+    #[serde(default)]
+    pub retry_seconds: u64,
 }
 
 #[derive(Debug)]
@@ -212,6 +217,10 @@ impl PublishSettings {
                 "publish.run_at only accepts pre-commit, commit-msg and pre-push; use please publish to deliver runs at {point:?}"
             );
         }
+        ensure!(
+            self.retry_seconds <= MAX_RETRY_SECONDS,
+            "publish.retry_seconds must be between 0 and {MAX_RETRY_SECONDS}"
+        );
         if let Some(repository) = &self.repository {
             ensure!(
                 !repository.is_empty()

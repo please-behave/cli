@@ -249,7 +249,9 @@ suffix](../release-facts/record.md#diagnostic-suffix). A request without a
 response names its cause before the suffix, such as a refused connection, a
 rejected TLS certificate or a timeout, and never echoes the underlying error
 text. Both paths preserve the report and its verdict and follow no redirects.
-Automatic delivery uses a 30-second timeout per request and never retries. A
+Automatic delivery uses a 30-second timeout per request. Requests are repeated
+only as [`retry_seconds`](../configuration/project.md#repeating-deliveries)
+configures. A
 missing origin or credential, a rejected request or a transport failure
 produces a warning and preserves the run's exit status.
 
@@ -290,6 +292,5 @@ reference has a null `old`) and the 100 newest outgoing commits, parents
 first, each with its run IDs. The record carries at most 1,000 run IDs and
 keeps those of the newest commits. `truncated` is true when more commits or
 more than 20 references were outgoing. A push without outgoing commits sends
-nothing. Delivery uses the same API key, gateway origin and 30-second
-timeout as automatic attestation delivery, makes one attempt and only warns
-on failure. The CLI sends no commit links.
+nothing. Delivery uses the same API key, gateway origin, 30-second timeout and
+repetition as automatic attestation delivery and only warns on failure. The CLI sends no commit links.

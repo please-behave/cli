@@ -2569,6 +2569,7 @@ fn bounds_the_pending_runs() {
     let settings = config::PublishSettings {
         repository: None,
         run_at: vec!["commit-msg".into()],
+        retry_seconds: 0,
     };
     let run_id = ids[100].split(' ').next().unwrap();
     reconciliation::track_run(root, Some(&settings), "pre-push", run_id).unwrap();
@@ -3560,5 +3561,212 @@ fn publishes_result_durations_within_the_gateway_bound() {
     assert_eq!(
         durations,
         [json!(0), json!(1234), json!(86_400_000), Value::Null]
+    );
+}
+
+enum Answer {
+    Status(u16, &'static str),
+    None,
+}
+
+/// Answers one request after the other and returns the requests in order.
+fn answer_all(server: TcpListener, answers: Vec<Answer>) -> thread::JoinHandle<Vec<String>> {
+    server.set_nonblocking(true).unwrap();
+    thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        answers
+            .into_iter()
+            .map(|answer| {
+                let mut stream = loop {
+                    if let Ok((stream, _)) = server.accept() {
+                        break stream;
+                    }
+                    assert!(std::time::Instant::now() < deadline, "no request");
+                    thread::sleep(Duration::from_millis(5));
+                };
+                stream.set_nonblocking(false).unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let (mut head, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                if let Answer::Status(status, headers) = answer {
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status} Test\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                }
+                format!("{head}\n{}", String::from_utf8(body).unwrap())
+            })
+            .collect()
+    })
+}
+
+const GATEWAY_REQUEST_ID: &str = "X-Request-Id: 00000000-0000-4000-8000-000000000001\r\n";
+const REPETITION_NOTICE: &str =
+    "The gateway did not take the delivery. Trying again for up to 20 s.";
+
+fn repeating_fixture(retry_seconds: Option<u32>) -> TempDir {
+    let project = fixture(Some("fixture.example/owner/repo"));
+    let path = project.path().join(".please/config.toml");
+    let mut config = fs::read_to_string(&path).unwrap() + "run_at = ['pre-push']\n";
+    if let Some(seconds) = retry_seconds {
+        writeln!(config, "retry_seconds = {seconds}").unwrap();
+    }
+    fs::write(path, config).unwrap();
+    support::check(project.path(), "passing", &["pre-push"], "exit 0\n");
+    support::commit_all(project.path());
+    assert!(
+        cli(project.path(), &["sync", "--yes"], None)
+            .status
+            .success()
+    );
+    project
+}
+
+fn pre_push_run(root: &Path, url: &str) -> std::process::Command {
+    let mut command = cli_command(root, &["run", "--at", "pre-push"]);
+    command
+        .env("PLEASE_GATEWAY_URL", url)
+        .env(KEY_NAME, KEY)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    command
+}
+
+#[test]
+// @verifies REQ-0384, REQ-0371: a run repeats its delivery until a gateway takes it, also behind a proxy.
+fn repeats_a_run_that_no_gateway_took() {
+    let project = repeating_fixture(Some(20));
+    let listener = listen();
+    let url = gateway_url(&listener);
+    let server = answer_all(
+        listener,
+        vec![
+            Answer::Status(502, ""),
+            Answer::Status(404, ""),
+            Answer::Status(503, GATEWAY_REQUEST_ID),
+            Answer::Status(201, GATEWAY_REQUEST_ID),
+        ],
+    );
+    let output = pre_push_run(project.path(), &url).output().unwrap();
+    let requests = server.join().unwrap();
+    assert!(requests.iter().all(|request| *request == requests[0]));
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(errors.matches(REPETITION_NOTICE).count(), 1, "{errors}");
+    assert!(!errors.contains("Warning"), "{errors}");
+    assert!(output.status.success());
+}
+
+#[test]
+// @verifies REQ-0384: a run reaches a gateway that starts to listen again.
+fn repeats_a_run_while_the_connection_is_refused() {
+    let project = repeating_fixture(Some(20));
+    let listener = listen();
+    let (address, url) = (listener.local_addr().unwrap(), gateway_url(&listener));
+    drop(listener);
+    let mut run = pre_push_run(project.path(), &url).spawn().unwrap();
+    let mut errors = BufReader::new(run.stderr.take().unwrap()).lines();
+    assert!(errors.any(|line| line.unwrap().contains(REPETITION_NOTICE)));
+    let server = answer_all(
+        TcpListener::bind(address).unwrap(),
+        vec![Answer::Status(202, GATEWAY_REQUEST_ID)],
+    );
+    let rest: Vec<String> = errors.map(Result::unwrap).collect();
+    assert!(run.wait().unwrap().success());
+    assert_eq!(server.join().unwrap().len(), 1);
+    assert_eq!(
+        rest,
+        ["Attestation accepted. The gateway passes it on to the ledger later."]
+    );
+}
+
+#[test]
+// @verifies REQ-0384: a run is sent once without the setting, when it may have arrived and when a gateway answered.
+fn sends_a_run_once_when_it_may_not_be_repeated() {
+    for (retry_seconds, answer, warning) in [
+        (None, Answer::Status(503, ""), "HTTP 503"),
+        (Some(0), Answer::Status(503, ""), "HTTP 503"),
+        (Some(20), Answer::None, "the connection broke"),
+        (Some(20), Answer::Status(504, ""), "HTTP 504"),
+        (
+            Some(20),
+            Answer::Status(502, GATEWAY_REQUEST_ID),
+            "HTTP 502",
+        ),
+        (Some(20), Answer::Status(429, ""), "rate limit"),
+    ] {
+        let project = repeating_fixture(retry_seconds);
+        let listener = listen();
+        let url = gateway_url(&listener);
+        let server = answer_all(listener, vec![answer]);
+        let output = pre_push_run(project.path(), &url).output().unwrap();
+        server.join().unwrap();
+        assert_output(&output, 0, warning);
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert!(!errors.contains("Trying again"), "{errors}");
+    }
+}
+
+#[test]
+// @verifies REQ-0384: when the time ends, the last failure warns and keeps the exit status of the run.
+fn stops_repeating_when_the_configured_time_ends() {
+    let project = repeating_fixture(Some(1));
+    let listener = listen();
+    let url = gateway_url(&listener);
+    drop(listener);
+    let output = pre_push_run(project.path(), &url).output().unwrap();
+    assert_output(&output, 0, "Trying again for up to 1 s.");
+    assert_output(&output, 0, "the connection was refused");
+}
+
+#[test]
+// @verifies REQ-0384: a fact is also repeated when its answer is missing.
+fn repeats_a_release_without_an_answer() {
+    let project = repeating_fixture(Some(20));
+    let listener = listen();
+    let url = gateway_url(&listener);
+    let server = answer_all(
+        listener,
+        vec![
+            Answer::None,
+            Answer::Status(504, GATEWAY_REQUEST_ID),
+            Answer::Status(400, GATEWAY_REQUEST_ID),
+        ],
+    );
+    let output = mock_delivery(
+        project.path(),
+        &["record", "release", "--version", "1.0.0"],
+        &url,
+    );
+    let requests = server.join().unwrap();
+    assert!(requests.iter().all(|request| *request == requests[0]));
+    assert_output(&output, 2, "rejected the release document");
+}
+
+#[test]
+// @verifies REQ-0384: the time stays within the validity of an OIDC token.
+fn rejects_a_repetition_time_out_of_bounds() {
+    let project = fixture(None);
+    let path = project.path().join(".please/config.toml");
+    let config = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{config}retry_seconds = 241\n")).unwrap();
+    assert_output(
+        &cli(project.path(), &["run", "--at", "check"], None),
+        2,
+        "publish.retry_seconds must be between 0 and 240",
     );
 }

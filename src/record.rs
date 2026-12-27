@@ -90,7 +90,14 @@ pub(crate) fn release_with_authorization(
         commit,
     })?;
     let authorization = authorize(&endpoint)?;
-    let response = gateway::post(endpoint, authorization, &body, "release fact")?;
+    let outage = gateway::Outage::default();
+    let response = gateway::Sender::new(
+        authorization,
+        &settings,
+        gateway::Repeat::WhenUnanswered,
+        &outage,
+    )
+    .post(&endpoint, &body, "release fact")?;
     let status = response.status().as_u16();
     let exchange = gateway::Exchange::of(&response);
     let rejection = match status {
@@ -170,14 +177,21 @@ pub(crate) fn deployment_with_authorization(
         _ => bail!("specify exactly one of --version and --commit"),
     };
     git_snapshot::require_root(root)?;
-    gateway::settings(root)?;
+    let settings = gateway::settings(root)?;
     let body = serde_json::to_vec(&Deployment {
         target,
         repository: &repository,
         revision,
     })?;
     let authorization = authorize(&endpoint)?;
-    let response = gateway::post(endpoint, authorization, &body, "deployment fact")?;
+    let outage = gateway::Outage::default();
+    let response = gateway::Sender::new(
+        authorization,
+        &settings,
+        gateway::Repeat::WhenUnanswered,
+        &outage,
+    )
+    .post(&endpoint, &body, "deployment fact")?;
     let status = response.status().as_u16();
     let exchange = gateway::Exchange::of(&response);
     let sentence = match status {

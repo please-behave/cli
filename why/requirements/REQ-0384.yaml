@@ -1,0 +1,23 @@
+id: REQ-0384
+name: Configured Repetition Bridges a Gateway Outage
+area: reporting
+description: >-
+  The optional publish.retry_seconds must accept 0 to 240, default to 0 and set
+  for how long after the first failed request a command repeats its deliveries,
+  together and with growing pauses. With 0 no request may be repeated. A
+  delivery must be repeated when no gateway took it: the connection was not
+  established, the status is 503, or a status 404 or 502 comes without the
+  request ID of a gateway. Registrations, releases and deployments must also be
+  repeated when the answer is missing or the status is 504. An attestation or
+  push record must not. Any other answer is final. The first failure must be
+  announced once on standard error with the configured time and without the
+  gateway address. When the time ends, the last failure counts as without
+  repetition.
+rationale: >-
+  A single gateway instance is unreachable for seconds while it is replaced,
+  and a proxy answers in its place. The gateway identifies a delivery on
+  receipt, so repeating a run that may have arrived would count it twice. The
+  limit stays below the five minutes for which a GitHub OIDC token is valid.
+decisions:
+  - why:DEC-0078
+  - DEC-0033

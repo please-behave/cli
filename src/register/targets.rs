@@ -1,7 +1,7 @@
-use crate::config::DeploymentTarget;
+use crate::{config::DeploymentTarget, gateway};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use ureq::http::{HeaderValue, Uri};
+use ureq::http::Uri;
 
 #[derive(Serialize)]
 struct Batch<'a> {
@@ -35,14 +35,14 @@ pub(super) fn prepare(targets: &[DeploymentTarget]) -> Result<Option<Vec<u8>>> {
 }
 
 pub(super) fn send(
-    endpoint: Uri,
-    authorization: HeaderValue,
+    sender: &gateway::Sender<'_>,
+    endpoint: &Uri,
     body: &[u8],
     targets: &[DeploymentTarget],
     show: &mut impl FnMut(&str),
 ) -> Result<()> {
     let (receipt, exchange): (Receipt, _) =
-        super::post(endpoint, authorization, body, super::MAX_RECEIPT_BYTES)?;
+        super::post(sender, endpoint, body, super::MAX_RECEIPT_BYTES)?;
     if receipt.outcomes.len() != targets.len()
         || !receipt
             .outcomes

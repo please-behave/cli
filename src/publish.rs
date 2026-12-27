@@ -1,4 +1,5 @@
 //! Projects verification reports onto the gateway ingest contract.
+pub use crate::gateway::Outage;
 use crate::{
     change_set,
     config::{PublishSettings, RemovedPublishField},
@@ -192,6 +193,7 @@ pub fn send_run(
     settings: &PublishSettings,
     report: &Report,
     run_id: Option<&str>,
+    outage: &Outage,
 ) -> Result<Delivery> {
     let endpoint = gateway::endpoint(&gateway_url(None)?, "/v1/attestations")?;
     let repository = gateway::repository(root, settings)?;
@@ -199,12 +201,13 @@ pub fn send_run(
     deliver(
         report,
         &repository,
-        endpoint,
+        &endpoint,
         Declared {
             agent: agent.as_deref(),
             context: context.as_deref(),
         },
         run_id,
+        (settings, outage),
         |_| gateway::api_key_authorization(),
     )
 }
@@ -244,6 +247,7 @@ pub fn send_push(
     remote: Option<&str>,
     push_input: &str,
     run_id: Option<&str>,
+    outage: &Outage,
 ) -> Result<()> {
     let settings = gateway::settings(root)?;
     if !settings.links_commits() {
@@ -295,12 +299,13 @@ pub fn send_push(
         commits,
         truncated: more_updates || more_commits,
     })?;
-    let response = gateway::post(
-        endpoint,
+    let response = gateway::Sender::new(
         gateway::api_key_authorization()?,
-        &body,
-        "push record",
-    )?;
+        &settings,
+        gateway::Repeat::WhenNotTaken,
+        outage,
+    )
+    .post(&endpoint, &body, "push record")?;
     let status = response.status().as_u16();
     if matches!(status, 201 | 202) {
         return Ok(());
@@ -411,7 +416,8 @@ pub(crate) fn send_with_authorization(
         changes.state
     );
 
-    let repository = gateway::repository(root, &settings?)?;
+    let settings = settings?;
+    let repository = gateway::repository(root, &settings)?;
     ensure!(
         report.plan.scheduled.iter().all(|rule| {
             rule.origin
@@ -428,9 +434,10 @@ pub(crate) fn send_with_authorization(
     deliver(
         &report,
         &repository,
-        endpoint,
+        &endpoint,
         Declared { agent, context },
         None,
+        (&settings, &Outage::default()),
         authorize,
     )
 }
@@ -452,15 +459,22 @@ fn opaque_value(name: &str, bound: usize) -> Option<String> {
 fn deliver(
     report: &Report,
     repository: &str,
-    endpoint: Uri,
+    endpoint: &Uri,
     declared: Declared,
     run_id: Option<&str>,
+    (settings, outage): (&PublishSettings, &Outage),
     authorize: impl FnOnce(&Uri) -> Result<HeaderValue>,
 ) -> Result<Delivery> {
     let body = serde_json::to_vec(&attestation(report, repository, declared, run_id)?)?;
-    let authorization = authorize(&endpoint)?;
+    let authorization = authorize(endpoint)?;
 
-    let response = gateway::post(endpoint, authorization, &body, "attestation")?;
+    let response = gateway::Sender::new(
+        authorization,
+        settings,
+        gateway::Repeat::WhenNotTaken,
+        outage,
+    )
+    .post(endpoint, &body, "attestation")?;
     let sentence = match response.status().as_u16() {
         201 => return Ok(Delivery::PassedOn),
         202 => return Ok(Delivery::Kept),

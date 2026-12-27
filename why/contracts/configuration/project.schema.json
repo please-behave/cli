@@ -130,6 +130,12 @@
           "type": "array",
           "items": { "enum": ["pre-commit", "commit-msg", "pre-push"] },
           "default": []
+        },
+        "retry_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 240,
+          "default": 0
         }
       }
     },

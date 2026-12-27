@@ -13,6 +13,7 @@ scope:
   - Reports the release version and commit and validates the release fact receipt.
   - Reports deployed versions or commits and validates the deployment fact response.
   - Authenticates the request and maps the delivery outcome to a diagnostic.
+  - Repeats a delivery during a short outage of the gateway when the project configures it.
   - Ends each diagnostic of a gateway exchange with its reason code and request ID.
 out_of_scope:
   - description: Calculating and persisting the verification verdict.
@@ -25,6 +26,7 @@ files:
   - src/publish.rs
   - src/gateway.rs
   - src/gateway/auth.rs
+  - src/gateway/delivery.rs
   - src/register.rs
   - src/register/knowledge.rs
   - src/register/sets.rs
@@ -72,3 +74,4 @@ requirements:
   - REQ-0381
   - REQ-0382
   - REQ-0383
+  - REQ-0384

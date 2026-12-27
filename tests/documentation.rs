@@ -137,11 +137,13 @@ fn initialized_configuration_matches_project_and_rule_schemas() {
     config.publish = Some(config::PublishSettings {
         repository: Some("example.invalid/owner/repo".into()),
         run_at: vec!["pre-commit".into(), "commit-msg".into(), "pre-push".into()],
+        retry_seconds: 240,
     });
     project_contract(&schema, &config);
     config.publish = Some(config::PublishSettings {
         repository: None,
         run_at: vec![],
+        retry_seconds: 0,
     });
     let mut document = serde_json::to_value(&config).unwrap();
     document["kind"] = "please-behave/project".into();

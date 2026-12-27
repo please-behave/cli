@@ -4,7 +4,7 @@ use super::{
     INVALID_RECEIPT, MAX_BATCH_BYTES, MAX_RECEIPT_BYTES, Receipt, State, committed_text, git_text,
     post, report_outcomes, validate_source,
 };
-use crate::{config, discovery, rule_digest};
+use crate::{config, discovery, gateway, rule_digest};
 use anyhow::{Context, Result, anyhow, ensure};
 use jsonschema::Validator;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-use ureq::http::{HeaderValue, Uri};
+use ureq::http::Uri;
 
 const MAX_POLICIES: usize = 100;
 const MAX_CLASSES: usize = 100;
@@ -400,13 +400,12 @@ impl Batch<'_> {
 
     pub(super) fn send(
         &self,
-        endpoint: Uri,
-        authorization: HeaderValue,
+        sender: &gateway::Sender<'_>,
+        endpoint: &Uri,
         body: &[u8],
         show: &mut impl FnMut(&str),
     ) -> Result<bool> {
-        let (receipt, exchange): (Receipt, _) =
-            post(endpoint, authorization, body, MAX_RECEIPT_BYTES)?;
+        let (receipt, exchange): (Receipt, _) = post(sender, endpoint, body, MAX_RECEIPT_BYTES)?;
         if !receipt.outcomes.iter().all(|item| {
             rule_digest::valid_digest(&item.digest) && !matches!(item.outcome, State::Conflict)
         }) {

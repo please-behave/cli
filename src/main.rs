@@ -7,7 +7,7 @@ use please::{
     adapter::Configured,
     cli::{Cli, Fact, ProgressMode, Words},
     config, git_snapshot,
-    publish::Delivery,
+    publish::{Delivery, Outage},
     report,
     terminal::{self, Tone},
 };
@@ -212,8 +212,9 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
         "{}",
         terminal::render_outcome(&report, report::milliseconds(started.elapsed()), color)
     );
+    let outage = Outage::default();
     if let Some(settings) = publish.filter(|settings| settings.run_at.contains(&report.plan.at)) {
-        match please::publish::send_run(root, &settings, &report, run_id.as_deref()) {
+        match please::publish::send_run(root, &settings, &report, run_id.as_deref(), &outage) {
             Ok(Delivery::PassedOn) => {}
             Ok(kept @ Delivery::Kept) => {
                 let _ = writeln!(std::io::stderr().lock(), "{}", kept.message());
@@ -229,6 +230,7 @@ fn run(root: &Path, options: RunOptions, color: bool, no_color: bool) -> Result<
             remote.as_deref(),
             &input,
             run_id.as_deref(),
+            &outage,
             progress_color,
         );
     }
@@ -241,8 +243,15 @@ fn hook_remote(arguments: &[OsString]) -> Option<String> {
         .map(|name| name.to_string_lossy().into_owned())
 }
 
-fn send_push(root: &Path, remote: Option<&str>, input: &str, run_id: Option<&str>, color: bool) {
-    if let Err(error) = please::publish::send_push(root, remote, input, run_id) {
+fn send_push(
+    root: &Path,
+    remote: Option<&str>,
+    input: &str,
+    run_id: Option<&str>,
+    outage: &Outage,
+    color: bool,
+) {
+    if let Err(error) = please::publish::send_push(root, remote, input, run_id, outage) {
         hook_warning("deliver push record", &error, color);
     }
 }
@@ -290,7 +299,14 @@ fn post_rewrite(root: &Path, kind: &str) -> Result<()> {
 
 fn pre_push(root: &Path, arguments: &[OsString], color: bool) -> i32 {
     match hook_input() {
-        Ok(input) => send_push(root, hook_remote(arguments).as_deref(), &input, None, color),
+        Ok(input) => send_push(
+            root,
+            hook_remote(arguments).as_deref(),
+            &input,
+            None,
+            &Outage::default(),
+            color,
+        ),
         Err(error) => hook_warning("deliver push record", &error, color),
     }
     0
