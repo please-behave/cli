@@ -28,7 +28,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: christianpflugradt/repository-catalog/.github/workflows/rule-registration.yml@fc1c49d6e270c95444161f3a9ecd1b9b73333100
+    uses: christianpflugradt/repository-catalog/.github/workflows/rule-registration.yml@51070fab543dcce34957ee121258064b991264ca
     with:
       env: |
         BUILD_TARGET=x86_64-unknown-linux-gnu
