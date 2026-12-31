@@ -588,14 +588,14 @@ fn running_checks_finish_by_default_and_without_invocation_fail_fast() {
             None,
             fail_fast,
             &mut |event| {
-                if let Progress::RuleFinished { item, .. } = event {
-                    if item.id == "a" {
-                        fs::write(
-                            root.path().join(".git/release"),
-                            "release after known failure",
-                        )
-                        .unwrap();
-                    }
+                if let Progress::RuleFinished { item, .. } = event
+                    && item.id == "a"
+                {
+                    fs::write(
+                        root.path().join(".git/release"),
+                        "release after known failure",
+                    )
+                    .unwrap();
                 }
             },
         )
@@ -640,11 +640,11 @@ fn reviews_wait_for_every_successful_check_to_finish() {
         VerificationMode::AllRules,
         Some("check"),
         &mut |event| {
-            if let Progress::RuleFinished { item, .. } = event {
-                if item.kind == "check" {
-                    assert_eq!(item.status, Status::Pass);
-                    adapter.finished.lock().unwrap().push(item.id.clone());
-                }
+            if let Progress::RuleFinished { item, .. } = event
+                && item.kind == "check"
+            {
+                assert_eq!(item.status, Status::Pass);
+                adapter.finished.lock().unwrap().push(item.id.clone());
             }
         },
     )

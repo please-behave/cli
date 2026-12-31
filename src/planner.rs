@@ -348,19 +348,19 @@ fn select_rules(
             });
             continue;
         }
-        if let (Some(review), Some(Ok(changed))) = (review, review_changes) {
-            if crate::review_input::scope_changes(review, changed).is_empty() {
-                selection.omitted.push(Omission {
-                    rule,
-                    reason: if review.trigger.is_some() {
-                        "trigger_not_matched"
-                    } else {
-                        "no_changes"
-                    }
-                    .into(),
-                });
-                continue;
-            }
+        if let (Some(review), Some(Ok(changed))) = (review, review_changes)
+            && crate::review_input::scope_changes(review, changed).is_empty()
+        {
+            selection.omitted.push(Omission {
+                rule,
+                reason: if review.trigger.is_some() {
+                    "trigger_not_matched"
+                } else {
+                    "no_changes"
+                }
+                .into(),
+            });
+            continue;
         }
         selection.required_ids.push(id.clone());
         selection.scheduled.push(rule);

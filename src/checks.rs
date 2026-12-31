@@ -213,10 +213,8 @@ fn stop_on_failure(
     cancellation: Option<&process::Cancellation>,
 ) {
     *stopped |= fail_fast && crate::report::prevents_success(item);
-    if *stopped {
-        if let Some(cancellation) = cancellation {
-            cancellation.request();
-        }
+    if *stopped && let Some(cancellation) = cancellation {
+        cancellation.request();
     }
 }
 

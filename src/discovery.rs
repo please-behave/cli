@@ -107,10 +107,11 @@ pub(crate) fn project_document(root: &Path) -> Result<Config> {
 pub(crate) fn snapshot_inputs(root: &Path) -> Result<BTreeSet<PathBuf>> {
     fn argument(root: &Path, value: &Path, paths: &mut BTreeSet<PathBuf>) {
         let full = root.join(value);
-        if let Ok(relative) = full.strip_prefix(root) {
-            if config::relative(relative).is_ok() && full.is_file() {
-                paths.insert(relative.to_path_buf());
-            }
+        if let Ok(relative) = full.strip_prefix(root)
+            && config::relative(relative).is_ok()
+            && full.is_file()
+        {
+            paths.insert(relative.to_path_buf());
         }
     }
     fn parameters(

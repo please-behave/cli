@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "A small, agent-agnostic governance meta-harness"
 license = "PolyForm-Noncommercial-1.0.0"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [dependencies]
 anyhow = "1"

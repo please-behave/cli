@@ -366,15 +366,15 @@ fn finish_integrity_checks(
             items.push(error);
         }
     }
-    if let Some(input) = review_input {
-        if let Err(error) = input.ensure_stable() {
-            items.push(Item::simple(
-                "please-commit-message-stability",
-                "integrity",
-                Status::Error,
-                format!("Commit message unavailable or changed: {error:#}"),
-            ));
-        }
+    if let Some(input) = review_input
+        && let Err(error) = input.ensure_stable()
+    {
+        items.push(Item::simple(
+            "please-commit-message-stability",
+            "integrity",
+            Status::Error,
+            format!("Commit message unavailable or changed: {error:#}"),
+        ));
     }
 }
 

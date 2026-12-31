@@ -271,15 +271,16 @@ fn run_observed(
                 return Err(e.into());
             }
         }
-        if let Some(cancellation) = cancellation {
-            if cancelling_since.is_none() && cancellation.requested.load(Ordering::Relaxed) {
-                if let Err(error) = request_termination(&child) {
-                    terminate_tree(&mut child);
-                    let _ = child.wait();
-                    return Err(error);
-                }
-                cancelling_since = Some(Instant::now());
+        if let Some(cancellation) = cancellation
+            && cancelling_since.is_none()
+            && cancellation.requested.load(Ordering::Relaxed)
+        {
+            if let Err(error) = request_termination(&child) {
+                terminate_tree(&mut child);
+                let _ = child.wait();
+                return Err(error);
             }
+            cancelling_since = Some(Instant::now());
         }
         if let Some((since, cancellation)) = cancelling_since.zip(cancellation) {
             if since.elapsed() >= cancellation.grace {
@@ -311,13 +312,14 @@ fn run_observed(
             }
         }
     }
-    if !timed_out && cancelling_since.is_none() {
-        if let Some(receiver) = input_result {
-            receiver
-                .recv_timeout(Duration::from_secs(2))
-                .context("stdin delivery incomplete")?
-                .context("cannot deliver complete stdin")?;
-        }
+    if !timed_out
+        && cancelling_since.is_none()
+        && let Some(receiver) = input_result
+    {
+        receiver
+            .recv_timeout(Duration::from_secs(2))
+            .context("stdin delivery incomplete")?
+            .context("cannot deliver complete stdin")?;
     }
     Ok(Output {
         status,

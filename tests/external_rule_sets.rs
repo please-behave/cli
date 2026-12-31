@@ -1037,10 +1037,10 @@ impl Drop for BlockedSync {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        if let Some(pid) = self.git_pid {
-            if let Some(group) = rustix::process::Pid::from_raw(pid) {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-            }
+        if let Some(pid) = self.git_pid
+            && let Some(group) = rustix::process::Pid::from_raw(pid)
+        {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
         }
     }
 }
@@ -1053,11 +1053,11 @@ fn wait_for_git(command: &mut std::process::Command, bin: &Path) -> BlockedSync 
     };
     let started = std::time::Instant::now();
     loop {
-        if let Ok(text) = fs::read_to_string(bin.join("ready")) {
-            if let Ok(pid) = text.trim().parse() {
-                process.git_pid = Some(pid);
-                return process;
-            }
+        if let Ok(text) = fs::read_to_string(bin.join("ready"))
+            && let Ok(pid) = text.trim().parse()
+        {
+            process.git_pid = Some(pid);
+            return process;
         }
         assert!(
             started.elapsed() < std::time::Duration::from_secs(10),

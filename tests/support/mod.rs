@@ -25,13 +25,12 @@ pub fn write_fixture(path: impl AsRef<Path>, text: impl AsRef<str>) -> std::io::
         }
         _ => None,
     };
-    if let Some(kind) = kind {
-        if !text
+    if let Some(kind) = kind
+        && !text
             .lines()
             .any(|line| line.starts_with("kind =") || line.starts_with("format ="))
-        {
-            return fs::write(path, configuration_text(kind, text));
-        }
+    {
+        return fs::write(path, configuration_text(kind, text));
     }
     fs::write(path, text)
 }
